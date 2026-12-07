@@ -48,7 +48,10 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
   process.exit(0)
 }
-app.setAppUserModelId('gg.tachyon.app')
+// Dev runs get their own identity: Windows ties an app ID to the first Start
+// menu shortcut that carries it, and a dev run's shortcut points at electron.exe,
+// which would make the installed app show Electron's name and icon.
+app.setAppUserModelId(app.isPackaged ? 'gg.tachyon.app' : 'gg.tachyon.app.dev')
 
 const dataDir = app.getPath('userData')
 const store = {

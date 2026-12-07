@@ -4,9 +4,10 @@ import { api } from '../bridge'
 import { Cone, type ConeSegment } from '../components/Cone'
 import { ago, clock, fmtBytes, useApp } from '../state'
 import { Button } from '../ui'
+import { Num, Spark } from '../components/Motion'
 
 export function Overview(): React.JSX.Element {
-  const { tweaks, tweaksLoading, go, gm, setTweaks, confirm, stats, sys, activity, toast } = useApp()
+  const { tweaks, tweaksLoading, go, gm, setTweaks, confirm, stats, history, sys, activity, toast } = useApp()
   const [hot, setHot] = useState<string | null>(null)
   const [freeing, setFreeing] = useState(false)
 
@@ -53,7 +54,10 @@ export function Overview(): React.JSX.Element {
               'Reading your settings'
             ) : (
               <>
-                <span className="num">{on}</span> of {total} changes are on
+                <span className="num">
+                  <Num value={on} ms={1400} />
+                </span>
+                of {total} changes are on
               </>
             )}
           </h1>
@@ -82,7 +86,7 @@ export function Overview(): React.JSX.Element {
             ))}
           </ul>
           <div className="hero-actions">
-            {recLeft.length > 0 ? (
+            {tweaksLoading && !tweaks.length ? null : recLeft.length > 0 ? (
               <Button variant="primary" onClick={() => void applyRecommended()} disabled={tweaksLoading}>
                 Apply {recLeft.length} recommended changes
               </Button>
@@ -97,7 +101,8 @@ export function Overview(): React.JSX.Element {
       <section className="readouts" aria-label="Live system readings">
         <div className="readout">
           <span className="r-label">Processor load</span>
-          <span className="r-value">{stats ? `${Math.round(stats.cpu)}%` : '–'}</span>
+          <span className="r-value">{stats ? <><Num value={stats.cpu} />%</> : '–'}</span>
+          <Spark values={history.cpu} />
         </div>
         <div className="readout">
           <span className="r-label">Memory in use</span>
@@ -105,6 +110,7 @@ export function Overview(): React.JSX.Element {
             {stats ? fmtBytes(stats.ramUsed) : '–'}
             <small> of {stats ? fmtBytes(stats.ramTotal) : '–'}</small>
           </span>
+          <Spark values={history.ram} tone="deep" />
           <span className="meter" aria-hidden>
             <i style={{ width: `${ramPct}%` }} />
           </span>
@@ -133,7 +139,7 @@ export function Overview(): React.JSX.Element {
           <span className="r-label">Timer resolution</span>
           <span className="r-value">{stats?.timerResolutionMs ? `${stats.timerResolutionMs.toFixed(stats.timerResolutionMs < 1 ? 2 : 1)} ms` : '–'}</span>
         </div>
-        <div className="readout">
+        <div className={`readout gm${status?.active ? ' live' : ''}`}>
           <span className="r-label">Game Mode</span>
           <span className="r-value small">
             {status?.active ? (
@@ -151,7 +157,7 @@ export function Overview(): React.JSX.Element {
       </section>
 
       <div className="split">
-        <section className="section">
+        <section className="section panel">
           <div className="section-head">
             <h2>This PC</h2>
           </div>
@@ -168,7 +174,7 @@ export function Overview(): React.JSX.Element {
             <dd>{stats ? clock(stats.uptime * 1000) : '–'}</dd>
           </dl>
         </section>
-        <section className="section">
+        <section className="section panel">
           <div className="section-head">
             <h2>Recent activity</h2>
           </div>

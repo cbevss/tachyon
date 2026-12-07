@@ -1,7 +1,7 @@
 {
   "name": "tachyon",
   "productName": "Tachyon",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Free, open-source Windows game optimizer. Reversible tweaks, Game Mode with exclusions, Boost-Ups and shareable profiles.",
   "main": "./out/main/index.js",
   "author": "cbevss",

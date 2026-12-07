@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Copy, Gamepad2, Gauge, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, X, Zap } from 'lucide-react'
 import { api } from './bridge'
 import { AppProvider, useApp, type PageId } from './state'
 import { Button, ConfirmHost, Toasts } from './ui'
 import iconUrl from './assets/icon.svg'
+import { Ambient } from './components/Motion'
 import { Overview } from './pages/Overview'
 import { Optimize } from './pages/Optimize'
 import { GameModePage } from './pages/GameMode'
@@ -33,17 +34,29 @@ export function App(): React.JSX.Element {
 }
 
 function Shell(): React.JSX.Element {
-  const { page, go, maximized } = useApp()
+  const { page, go, maximized, gm } = useApp()
   const main = useRef<HTMLElement>(null)
+  const list = useRef<HTMLUListElement>(null)
+  const [pill, setPill] = useState<{ y: number; h: number } | null>(null)
   useEffect(() => {
     main.current?.scrollTo({ top: 0 })
+  }, [page])
+  useLayoutEffect(() => {
+    const place = (): void => {
+      const el = list.current?.querySelector<HTMLElement>('button.cur')
+      if (el) setPill({ y: el.offsetTop, h: el.offsetHeight })
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
   }, [page])
 
   return (
     <div className="shell">
+      <Ambient charged={!!gm?.status.active} />
       <header className="titlebar">
         <div className="brand">
-          <img src={iconUrl} alt="" width={18} height={18} />
+          <img src={iconUrl} alt="" width={20} height={20} />
           <span>Tachyon</span>
         </div>
         <div className="winctl">
@@ -60,7 +73,8 @@ function Shell(): React.JSX.Element {
       </header>
 
       <nav className="sidebar" aria-label="Sections">
-        <ul>
+        <ul ref={list}>
+          {pill && <li className="nav-pill" aria-hidden style={{ transform: `translateY(${pill.y}px)`, height: pill.h }} />}
           {NAV.map(({ id, title, icon: Icon }) => (
             <li key={id}>
               <button type="button" className={page === id ? 'cur' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}>
