@@ -33,6 +33,8 @@ interface Ctx {
   focus?: string
   sys: SystemInfo | null
   stats: LiveStats | null
+  /** Recent processor and memory load, in percent, oldest first. */
+  history: { cpu: number[]; ram: number[] }
   tweaks: TweakView[]
   tweaksLoading: boolean
   refreshTweaks(): Promise<void>
@@ -61,6 +63,11 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
   const [focus, setFocus] = useState<string>()
   const [sys, setSys] = useState<SystemInfo | null>(null)
   const [stats, setStats] = useState<LiveStats | null>(null)
+  const [history, setHistory] = useState<Ctx['history']>({ cpu: [], ram: [] })
+  const pushStats = useCallback((s: LiveStats) => {
+    setStats(s)
+    setHistory((h) => ({ cpu: [...h.cpu, s.cpu].slice(-40), ram: [...h.ram, (s.ramUsed / s.ramTotal) * 100].slice(-40) }))
+  }, [])
   const [tweaks, setTweakList] = useState<TweakView[]>([])
   const [tweaksLoading, setTweaksLoading] = useState(true)
   const [busy, setBusy] = useState<Set<string>>(new Set())
@@ -107,7 +114,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
 
   useEffect(() => {
     void api.systemInfo().then(setSys)
-    void api.liveStats().then(setStats)
+    void api.liveStats().then(pushStats)
     void api.tweaks().then((t) => {
       setTweakList(t)
       setTweaksLoading(false)
@@ -118,7 +125,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
     void api.activity().then(setActivity)
     const offs = [
       on<TweakView[]>('tweaks', setTweakList),
-      on<LiveStats>('stats', setStats),
+      on<LiveStats>('stats', pushStats),
       on<GameModeStatus>('gamemode', () => void refreshGm()),
       on<UpdateState>('update', setUpdate),
       on<ActivityEntry>('activity', (e) => setActivity((a) => [e, ...a].slice(0, 300))),
@@ -128,7 +135,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       })
     ]
     return () => offs.forEach((o) => o())
-  }, [refreshGm])
+  }, [refreshGm, pushStats])
 
   const setTweaks = useCallback(
     async (ids: string[], turnOn: boolean) => {
@@ -192,6 +199,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       focus,
       sys,
       stats,
+      history,
       tweaks,
       tweaksLoading,
       refreshTweaks,
@@ -211,7 +219,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       pendingConfirm,
       maximized
     }),
-    [page, go, focus, sys, stats, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, pendingConfirm, maximized]
+    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, pendingConfirm, maximized]
   )
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

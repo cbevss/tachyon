@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
 import { LoaderCircle, X } from 'lucide-react'
 import { useApp } from './state'
 
@@ -58,8 +58,15 @@ export function Segmented<T extends string>({
   onChange(v: T): void
   label: string
 }): React.JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  const [thumb, setThumb] = useState<{ x: number; w: number } | null>(null)
+  useLayoutEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('button.sel')
+    setThumb(el ? { x: el.offsetLeft, w: el.offsetWidth } : null)
+  }, [value, options.length])
   return (
-    <div className="seg" role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={label} ref={box}>
+      {thumb && <span className="seg-thumb" aria-hidden style={{ transform: `translateX(${thumb.x}px)`, width: thumb.w }} />}
       {options.map((o) => (
         <button type="button" key={o.id} role="radio" aria-checked={value === o.id} className={value === o.id ? 'sel' : ''} onClick={() => onChange(o.id)}>
           {o.label}
@@ -185,8 +192,9 @@ export function Toasts(): React.JSX.Element {
   return (
     <div className="toasts" role="status" aria-live="polite">
       {toasts.map((t) => (
-        <div key={t.id} className={`toast ${t.kind}`}>
-          {t.text}
+        <div key={t.id} className={`toast ${t.kind}`} style={{ '--life': t.kind === 'error' ? '7s' : '3.8s' } as React.CSSProperties}>
+          <span className="toast-text">{t.text}</span>
+          <i className="toast-life" aria-hidden />
         </div>
       ))}
     </div>
