@@ -19,8 +19,7 @@
     "test": "vitest run",
     "verify": "vitest run tests/verify.test.ts",
     "icons": "node scripts/build-icons.mjs",
-    "dist": "electron-vite build && electron-builder --win --publish never",
-    "release": "electron-vite build && electron-builder --win --publish always"
+    "dist": "electron-vite build && electron-builder --win --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",

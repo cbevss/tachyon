@@ -3,7 +3,6 @@ name: Release
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -20,7 +19,19 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run verify
-      - name: Build and publish the installer
-        run: npm run release
+      - name: Build the installer
+        run: npm run dist
+      # Publish with gh rather than electron-builder: its parallel uploads can race while
+      # creating the release and drop files. latest.yml is what installed copies update from.
+      - name: Publish the release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          files=(dist/Tachyon-Setup-*.exe dist/Tachyon-Setup-*.exe.blockmap dist/latest.yml)
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" --title "Tachyon ${GITHUB_REF_NAME#v}" --generate-notes
+          fi
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name' | grep -qx latest.yml
