@@ -233,9 +233,11 @@ gameMode.on('status', (s) => {
   emit('gamemode', s)
   updateTray()
 })
+gameMode.on('error', (e) => log('gamemode', `Game Mode hit an error: ${(e as Error)?.message ?? e}`, false))
+gameMode.on('warning', (text) => log('gamemode', `Game Mode could not finish a step. ${text}`, false))
 gameMode.on('activated', (g) => log('gamemode', g ? `Game Mode started for ${g.name}` : 'Game Mode started manually'))
-gameMode.on('deactivated', (g) => {
-  log('gamemode', g ? `Game Mode ended after ${g.name} closed` : 'Game Mode ended')
+gameMode.on('deactivated', (g, reason) => {
+  if (reason !== 'quit') log('gamemode', reason === 'game-closed' && g ? `Game Mode ended after ${g.name} closed` : 'Game Mode stopped')
   if (store.gameMode.get().notify) notify('Game Mode off', 'Background apps and settings are back to normal')
 })
 
@@ -333,7 +335,11 @@ const api: TachyonApi = {
     return next
   },
   startGameMode: async () => {
-    if (!gameMode.isActive()) await gameMode.activate(gameMode.detect(), !gameMode.detect())
+    if (!gameMode.isActive()) {
+      gameMode.clearDismissed()
+      const game = gameMode.detect()
+      await gameMode.activate(game, !game)
+    }
     return gameMode.status()
   },
   stopGameMode: async () => {
@@ -652,7 +658,7 @@ app.on('before-quit', (e) => {
   quitting = true
   if (gameMode.isActive()) {
     e.preventDefault()
-    void gameMode.deactivate().finally(() => app.quit())
+    void gameMode.deactivate('quit').finally(() => app.quit())
     return
   }
   native.holdTimerResolution(false)

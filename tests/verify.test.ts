@@ -6,6 +6,7 @@
 // With TACHYON_ROUNDTRIP=1 in an elevated shell: each tweak is applied, checked, reverted and
 // checked again on this PC, and the original state must come back. This changes real system
 // settings for a few seconds each, so it never runs by default.
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { afterAll, describe, expect, it } from 'vitest'
 import { CATEGORIES, PRESETS } from '../src/shared/catalog-meta'
 import { ps, psq } from '../src/main/ps'
@@ -76,8 +77,17 @@ describe('generated PowerShell', () => {
 const roundTrip = process.env.TACHYON_ROUNDTRIP === '1'
 
 describe.runIf(roundTrip)('apply and revert on this PC', () => {
-  const store = new Map<string, Backup>()
-  const engine = new TweakEngine(TWEAKS, { get: (id) => store.get(id), set: (id, b) => store.set(id, b), delete: (id) => store.delete(id) })
+  // Backups go to disk as well, so a crash mid-run leaves a record of what to put back.
+  const file = process.env.TACHYON_BACKUP_FILE
+  const store = new Map<string, Backup>(file && existsSync(file) ? Object.entries(JSON.parse(readFileSync(file, 'utf8'))) : [])
+  const save = (): void => {
+    if (file) writeFileSync(file, JSON.stringify(Object.fromEntries(store), null, 1))
+  }
+  const engine = new TweakEngine(TWEAKS, {
+    get: (id) => store.get(id),
+    set: (id, b) => (store.set(id, b), save()),
+    delete: (id) => (store.delete(id), save())
+  })
   const only = process.env.TACHYON_ONLY?.split(',')
 
   it('runs elevated', async () => {

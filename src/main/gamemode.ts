@@ -74,6 +74,8 @@ export class GameMode extends EventEmitter {
   private missing = 0
   private userResumed = new Set<string>()
   private busy = false
+  /** Games the user stopped Game Mode for by hand: not picked up again until they exit. */
+  private dismissed = new Set<number>()
 
   constructor(
     private getSettings: () => GameModeSettings,
@@ -120,10 +122,11 @@ export class GameMode extends EventEmitter {
     const disabled = this.games.disabled()
     const live = new Set(procs.map((p) => p.pid))
     for (const pid of this.paths.keys()) if (!live.has(pid)) this.paths.delete(pid)
+    for (const pid of this.dismissed) if (!live.has(pid)) this.dismissed.delete(pid)
 
     for (const p of procs) {
       const exe = p.exe.toLowerCase()
-      if (PROTECTED.has(exe)) continue
+      if (PROTECTED.has(exe) || this.dismissed.has(p.pid)) continue
       const byName = KNOWN_GAME_EXES.has(exe) || custom.has(exe)
       let path: string | null = null
       if (!byName) {
@@ -170,7 +173,7 @@ export class GameMode extends EventEmitter {
           this.emit('status', this.status())
           return
         }
-        if (++this.missing >= 2) await this.deactivate()
+        if (++this.missing >= 2) await this.deactivate('game-closed')
         return
       }
       if (!settings.enabled) return
@@ -215,19 +218,29 @@ export class GameMode extends EventEmitter {
     this.missing = 0
     this.userResumed.clear()
 
-    if (game) this.raiseGame(game.pid)
-    if (a.timerResolution) {
-      native.holdTimerResolution(true)
-      s.timer = true
+    this.persist(s)
+    // One failing step must not leave a half-started session behind: log it and carry on.
+    const step = (name: string, fn: () => void): void => {
+      try {
+        fn()
+      } catch (e) {
+        this.emit('warning', `${name}: ${(e as Error).message}`)
+      }
     }
+    if (game) step('Raise game priority', () => this.raiseGame(game.pid))
+    if (a.timerResolution)
+      step('Timer resolution', () => {
+        native.holdTimerResolution(true)
+        s.timer = true
+      })
     this.persist(s)
 
     const tasks: Promise<unknown>[] = []
     if (a.powerPlan) tasks.push(this.switchPlan().then((p) => (s.prevPlan = p)).catch(() => undefined))
     if (a.pauseServices) tasks.push(this.pauseServices().then((list) => (s.services = list)).catch(() => undefined))
     if (a.flushDns) tasks.push(ps.run('Clear-DnsClientCache -ErrorAction SilentlyContinue; return $true').catch(() => undefined))
-    if (a.purgeStandby) native.purgeStandbyList()
-    if (a.background !== 'none') this.handleBackground(a, game)
+    if (a.purgeStandby) step('Free standby memory', () => native.purgeStandbyList())
+    if (a.background !== 'none') step('Background apps', () => this.handleBackground(a, game))
     await Promise.all(tasks)
     this.persist(s)
     this.emit('status', this.status())
@@ -299,14 +312,22 @@ export class GameMode extends EventEmitter {
     return Array.isArray(r) ? r : r ? [r] : []
   }
 
-  async deactivate(): Promise<void> {
+  /** reason 'user' also keeps the running game from starting Game Mode again until it exits. */
+  async deactivate(reason: 'user' | 'game-closed' | 'quit' = 'user'): Promise<void> {
     const s = this.session
     if (!s) return
-    await restoreSession(s)
+    if (reason === 'user' && s.game) this.dismissed.add(s.game.pid)
+    if (reason === 'quit') this.stop()
     this.session = null
     this.persist(null)
+    await restoreSession(s)
     this.emit('status', this.status())
-    this.emit('deactivated', s.game)
+    this.emit('deactivated', s.game, reason)
+  }
+
+  /** Starting by hand overrides an earlier stop. */
+  clearDismissed(): void {
+    this.dismissed.clear()
   }
 
   isActive(): boolean {
