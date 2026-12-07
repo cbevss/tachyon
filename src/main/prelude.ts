@@ -119,11 +119,14 @@ function Get-SchemeGuids {
 }
 # Returns @(ac, dc) for a power setting in a scheme, or $null when the setting is missing.
 function Get-PowerValue([string]$scheme, [string]$sub, [string]$setting) {
-  $r = Invoke-Native 'powercfg.exe' @('/query', $scheme, $sub, $setting)
-  if ($r.code -ne 0) { return $null }
-  $hex = @([regex]::Matches($r.out, '0x[0-9a-fA-F]{8}') | ForEach-Object { [Convert]::ToUInt32($_.Value.Substring(2), 16) })
-  if ($hex.Count -lt 2) { return $null }
-  return @($hex[$hex.Count - 2], $hex[$hex.Count - 1])
+  # /qh also lists settings Windows hides (core parking, for one); /query is the fallback.
+  foreach ($verb in @('/qh', '/query')) {
+    $r = Invoke-Native 'powercfg.exe' @($verb, $scheme, $sub, $setting)
+    if ($r.code -ne 0 -or $r.out -notmatch 'Current AC') { continue }
+    $hex = @([regex]::Matches($r.out, '0x[0-9a-fA-F]{8}') | ForEach-Object { [Convert]::ToUInt32($_.Value.Substring(2), 16) })
+    if ($hex.Count -ge 2) { return @($hex[$hex.Count - 2], $hex[$hex.Count - 1]) }
+  }
+  return $null
 }
 function Set-PowerValue([string]$scheme, [string]$sub, [string]$setting, [uint32]$ac, $dc) {
   Assert-Native 'powercfg.exe' @('/setacvalueindex', $scheme, $sub, $setting, "$ac") | Out-Null
@@ -133,6 +136,22 @@ function Set-PowerValue([string]$scheme, [string]$sub, [string]$setting, [uint32
 # --- Network adapters that carry traffic (physical, up, with an IPv4 gateway) ---
 function Get-ActiveAdapters {
   @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' })
+}
+
+# "Allow the computer to turn off this device" for a network adapter lives in PnPCapabilities on the
+# adapter's driver key (0x10 = no power management, 0x08 = no wake). Takes effect after a restart.
+function Get-AdapterDriverKey($adapter) {
+  $id = "$($adapter.PnPDeviceID)"
+  if (-not $id) { return $null }
+  $drv = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$id" -Name Driver -ErrorAction SilentlyContinue).Driver
+  if (-not $drv) { return $null }
+  return "HKLM:\SYSTEM\CurrentControlSet\Control\Class\$drv"
+}
+function Test-AdapterMaySleep($adapter) {
+  $k = Get-AdapterDriverKey $adapter
+  if (-not $k) { return $false }
+  $v = (Get-ItemProperty -LiteralPath $k -Name PnPCapabilities -ErrorAction SilentlyContinue).PnPCapabilities
+  return -not ($null -ne $v -and ([uint32]$v -band 0x10))
 }
 
 function Test-Admin {

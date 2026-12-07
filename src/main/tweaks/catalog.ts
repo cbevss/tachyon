@@ -15,6 +15,11 @@ export const HIGH_PLAN = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 export const BALANCED_PLAN = '381b4222-f694-41f0-9685-ff5bb260df2e'
 
 /** Builds a script tweak that sets one power setting (AC) on the active plan. */
+/** Some plan settings do not exist on some CPUs or chipsets; those tweaks show as not available. */
+function planSettingExists(sub: string, setting: string): string {
+  return String.raw`return ($null -ne (Get-PowerValue 'SCHEME_CURRENT' '${sub}' '${setting}'))`
+}
+
 function currentPlanSetting(sub: string, setting: string, value: number) {
   return {
     check: String.raw`$v = Get-PowerValue 'SCHEME_CURRENT' '${sub}' '${setting}'; return ($null -ne $v -and $v[0] -eq ${value})`,
@@ -96,6 +101,7 @@ export const TWEAKS: TweakDef[] = [
     impact: 2,
     risk: 'safe',
     reboot: false,
+    applicable: planSettingExists('SUB_PROCESSOR', 'CPMINCORES'),
     script: currentPlanSetting('SUB_PROCESSOR', 'CPMINCORES', 100)
   },
   {
@@ -107,6 +113,7 @@ export const TWEAKS: TweakDef[] = [
     impact: 2,
     risk: 'safe',
     reboot: false,
+    applicable: planSettingExists('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'),
     script: currentPlanSetting('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0)
   },
   {
@@ -118,6 +125,7 @@ export const TWEAKS: TweakDef[] = [
     impact: 1,
     risk: 'safe',
     reboot: false,
+    applicable: planSettingExists('SUB_PCIEXPRESS', 'ASPM'),
     script: currentPlanSetting('SUB_PCIEXPRESS', 'ASPM', 0)
   },
   {
@@ -231,10 +239,15 @@ export const TWEAKS: TweakDef[] = [
         if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then apply this.' }
         $prev = Get-BcdValue 'disabledynamictick'
         Assert-Native 'bcdedit.exe' @('/set', 'disabledynamictick', 'yes') | Out-Null
-        return @{ had = ($null -ne $prev) }`,
+        # bcdedit prints Yes/No in the display language; store it as a boolean.
+        return @{ had = ($null -ne $prev); on = ($null -ne $prev -and $prev -notmatch '^(No|Nein|Non|Nee|N.o|Nie)$') }`,
       revert: String.raw`
         if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then revert this.' }
-        Invoke-Native 'bcdedit.exe' @('/deletevalue', 'disabledynamictick') | Out-Null`
+        if ($null -ne $State -and $State.had) {
+          Assert-Native 'bcdedit.exe' @('/set', 'disabledynamictick', $(if ($State.on) { 'yes' } else { 'no' })) | Out-Null
+        } else {
+          Invoke-Native 'bcdedit.exe' @('/deletevalue', 'disabledynamictick') | Out-Null
+        }`
     }
   },
   {
@@ -584,8 +597,7 @@ export const TWEAKS: TweakDef[] = [
           foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
             if ("$($p.RegistryValue)" -ne '0') { return $false }
           }
-          $pm = Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue
-          if ($pm -and "$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled') { return $false }
+          if (Test-AdapterMaySleep $a) { return $false }
         }
         return $true`,
       apply: String.raw`
@@ -596,17 +608,22 @@ export const TWEAKS: TweakDef[] = [
             $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = "$($p.RegistryValue)" }
             Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction SilentlyContinue
           }
-          $pm = Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue
-          if ($pm -and "$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled') {
-            $saved += @{ adapter = $a.Name; key = '@pm'; value = 'Enabled' }
-            Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -NoRestart -ErrorAction SilentlyContinue
+          $k = Get-AdapterDriverKey $a
+          if ($k -and (Test-AdapterMaySleep $a)) {
+            $prev = (Get-ItemProperty -LiteralPath $k -Name PnPCapabilities -ErrorAction SilentlyContinue).PnPCapabilities
+            $saved += @{ adapter = $a.Name; key = '@pm'; path = $k; value = $prev }
+            Set-ItemProperty -LiteralPath $k -Name PnPCapabilities -Value ([int](([uint32]$prev) -bor 0x18)) -Type DWord -ErrorAction Stop
           }
         }
         return @{ items = $saved }`,
       revert: String.raw`
         if ($null -eq $State) { return }
         foreach ($i in @($State.items)) {
-          if ($i.key -eq '@pm') { Set-NetAdapterPowerManagement -Name $i.adapter -AllowComputerToTurnOffDevice Enabled -NoRestart -ErrorAction SilentlyContinue }
+          if ($i.key -eq '@pm') {
+            if (-not $i.path -or -not (Test-Path -LiteralPath $i.path)) { continue }
+            if ($null -eq $i.value) { Remove-ItemProperty -LiteralPath $i.path -Name PnPCapabilities -ErrorAction SilentlyContinue }
+            else { Set-ItemProperty -LiteralPath $i.path -Name PnPCapabilities -Value ([int]$i.value) -Type DWord }
+          }
           else { Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue }
         }`
     }
@@ -891,10 +908,13 @@ export const TWEAKS: TweakDef[] = [
     id: 'privacy.widgets',
     category: 'privacy',
     title: 'Turn off Widgets',
-    description: 'Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time.',
+    description:
+      'Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time. Newer Windows 11 builds protect this setting from apps; there, turn Widgets off in Settings, Personalization, Taskbar.',
     impact: 1,
     risk: 'safe',
     reboot: false,
+    // Windows' User Choice Protection driver blocks every app from writing this policy. Tachyon does not work around it.
+    applicable: String.raw`$d = Get-Service UCPD -ErrorAction SilentlyContinue; return (-not $d -or $d.Status -ne 'Running')`,
     reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh', name: 'AllowNewsAndInterests', kind: 'DWord', value: 0 }]
   },
   {
