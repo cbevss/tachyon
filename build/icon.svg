@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1C2D6E"/>
+      <stop offset="0.55" stop-color="#0E1940"/>
+      <stop offset="1" stop-color="#080F2A"/>
+    </linearGradient>
+    <radialGradient id="cone" cx="184" cy="76" r="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#CFE0FF" stop-opacity="0.95"/>
+      <stop offset="0.35" stop-color="#5B8BFF" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#3A64F0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edgeA" gradientUnits="userSpaceOnUse" x1="184" y1="76" x2="125" y2="214">
+      <stop offset="0" stop-color="#EAF1FF"/>
+      <stop offset="1" stop-color="#7FA6FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edgeB" gradientUnits="userSpaceOnUse" x1="184" y1="76" x2="46" y2="135">
+      <stop offset="0" stop-color="#EAF1FF"/>
+      <stop offset="1" stop-color="#7FA6FF" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="184" cy="76" r="44" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/>
+      <stop offset="0.3" stop-color="#A8C4FF" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#4D7CFF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="clip"><rect x="8" y="8" width="240" height="240" rx="58"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#plate)"/>
+  <g clip-path="url(#clip)">
+    <path d="M184 76 L125 214 L46 135 Z" fill="url(#cone)"/>
+    <path d="M184 76 L125 214" stroke="url(#edgeA)" stroke-width="5" stroke-linecap="round"/>
+    <path d="M184 76 L46 135" stroke="url(#edgeB)" stroke-width="5" stroke-linecap="round"/>
+    <path d="M184 76 L40 220" stroke="#A8C4FF" stroke-opacity="0.35" stroke-width="2.5" stroke-dasharray="2 9" stroke-linecap="round"/>
+    <circle cx="184" cy="76" r="44" fill="url(#halo)"/>
+  </g>
+  <circle cx="184" cy="76" r="13" fill="#FFFFFF"/>
+  <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="57.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1.5"/>
+</svg>

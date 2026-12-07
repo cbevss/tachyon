@@ -1,0 +1,218 @@
+import type { CategoryInfo, PresetDef, GameModeActions, GameModeProfile, AppSettings, GameModeSettings } from './types'
+
+export const CATEGORIES: CategoryInfo[] = [
+  { id: 'power', title: 'Power', blurb: 'Clocks, core parking and device power saving.' },
+  { id: 'latency', title: 'Latency', blurb: 'Scheduler, timers and multimedia priority.' },
+  { id: 'graphics', title: 'Graphics', blurb: 'GPU scheduling, presentation and driver settings.' },
+  { id: 'input', title: 'Input', blurb: 'Mouse and keyboard response.' },
+  { id: 'network', title: 'Network', blurb: 'Packet timing, adapters and DNS.' },
+  { id: 'memory', title: 'Memory & storage', blurb: 'Paging, compression and file system overhead.' },
+  { id: 'services', title: 'Services', blurb: 'Background services most gaming PCs never use.' },
+  { id: 'privacy', title: 'Privacy & background', blurb: 'Telemetry, ads and apps that run when you are not looking.' },
+  { id: 'visuals', title: 'Visuals & desktop', blurb: 'Animations, delays and timeouts.' },
+  { id: 'updates', title: 'Updates', blurb: 'Keep Windows Update from getting in the way.' }
+]
+
+const RECOMMENDED = [
+  'power.plan',
+  'power.throttling',
+  'power.usb',
+  'latency.priosep',
+  'latency.sysresp',
+  'latency.mmcss',
+  'latency.gamemode',
+  'latency.timerglobal',
+  'latency.hpet',
+  'graphics.hags',
+  'graphics.windowed',
+  'graphics.gamedvr',
+  'graphics.gamebar',
+  'graphics.nvtelemetry',
+  'input.mouseaccel',
+  'input.stickykeys',
+  'net.nagle',
+  'net.throttle',
+  'net.tcp',
+  'net.qos',
+  'net.do',
+  'memory.lastaccess',
+  'privacy.telemetry',
+  'privacy.adid',
+  'privacy.activity',
+  'privacy.bing',
+  'privacy.tips',
+  'privacy.copilot',
+  'privacy.recall',
+  'privacy.widgets',
+  'privacy.edge',
+  'privacy.feedback',
+  'visuals.menudelay',
+  'visuals.startupdelay',
+  'updates.drivers',
+  'updates.reboot'
+]
+
+const COMPETITIVE = [
+  ...RECOMMENDED,
+  'power.parking',
+  'power.aspm',
+  'power.faststartup',
+  'latency.dyntick',
+  'graphics.fso',
+  'graphics.msi',
+  'graphics.ulps',
+  'graphics.nvidia',
+  'input.keyboard',
+  'net.nicpower',
+  'memory.pagingexec',
+  'memory.8dot3',
+  'services.sysmain',
+  'services.unused',
+  'privacy.bgapps',
+  'privacy.wer',
+  'visuals.effects',
+  'visuals.transparency',
+  'visuals.shutdown'
+]
+
+export const PRESETS: PresetDef[] = [
+  {
+    id: 'recommended',
+    title: 'Recommended',
+    description: 'Every change that helps nearly every gaming PC and has no real downside.',
+    tweaks: RECOMMENDED
+  },
+  {
+    id: 'competitive',
+    title: 'Competitive',
+    description: 'Recommended plus the deeper latency and background cuts. For desktops dedicated to games.',
+    tweaks: COMPETITIVE
+  },
+  {
+    id: 'laptop',
+    title: 'Laptop',
+    description: 'Recommended without the changes that cost battery life.',
+    tweaks: RECOMMENDED.filter((t) => !['power.plan', 'power.usb', 'latency.hpet'].includes(t))
+  },
+  {
+    id: 'privacy',
+    title: 'Privacy only',
+    description: 'Telemetry, ads, Copilot, Recall and background apps. No performance changes.',
+    tweaks: [
+      'privacy.telemetry',
+      'privacy.adid',
+      'privacy.activity',
+      'privacy.bing',
+      'privacy.tips',
+      'privacy.copilot',
+      'privacy.recall',
+      'privacy.widgets',
+      'privacy.edge',
+      'privacy.wer',
+      'privacy.feedback',
+      'graphics.nvtelemetry',
+      'net.do'
+    ]
+  }
+]
+
+export const GAME_MODE_PROFILES: Record<Exclude<GameModeProfile, 'custom'>, GameModeActions> = {
+  balanced: {
+    powerPlan: true,
+    gamePriority: true,
+    timerResolution: true,
+    purgeStandby: true,
+    background: 'lower',
+    aggressive: false,
+    pauseServices: false,
+    flushDns: true
+  },
+  performance: {
+    powerPlan: true,
+    gamePriority: true,
+    timerResolution: true,
+    purgeStandby: true,
+    background: 'suspend',
+    aggressive: false,
+    pauseServices: true,
+    flushDns: true
+  }
+}
+
+/** Apps that are heavy in the background and safe to pause during a match. */
+export const DEFAULT_PAUSE_LIST = [
+  'chrome.exe',
+  'msedge.exe',
+  'firefox.exe',
+  'opera.exe',
+  'brave.exe',
+  'vivaldi.exe',
+  'onedrive.exe',
+  'dropbox.exe',
+  'googledrivefs.exe',
+  'teams.exe',
+  'ms-teams.exe',
+  'slack.exe',
+  'zoom.exe',
+  'creative cloud.exe',
+  'adobe desktop service.exe',
+  'ccxprocess.exe',
+  'icloudservices.exe',
+  'phoneexperiencehost.exe',
+  'outlook.exe',
+  'olk.exe'
+]
+
+/** Apps users almost always want left alone while gaming. */
+export const DEFAULT_EXCLUSIONS = [
+  'discord.exe',
+  'spotify.exe',
+  'obs64.exe',
+  'obs32.exe',
+  'steam.exe',
+  'steamwebhelper.exe',
+  'epicgameslauncher.exe',
+  'riotclientservices.exe',
+  'battle.net.exe',
+  'eadesktop.exe',
+  'msiafterburner.exe',
+  'rtss.exe',
+  'nvidia overlay.exe',
+  'nvidia app.exe',
+  'radeonsoftware.exe',
+  'amdrsserv.exe',
+  'voicemeeter.exe',
+  'voicemeeterpro.exe',
+  'voicemeeter8.exe',
+  'teamspeak.exe',
+  'ts3client_win64.exe',
+  'mumble.exe',
+  'medal.exe',
+  'overwolf.exe'
+]
+
+export const DEFAULT_GAME_MODE: GameModeSettings = {
+  enabled: true,
+  profile: 'balanced',
+  custom: { ...GAME_MODE_PROFILES.balanced },
+  pauseList: DEFAULT_PAUSE_LIST,
+  exclusions: DEFAULT_EXCLUSIONS,
+  customGames: [],
+  notify: true
+}
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  launchAtStartup: false,
+  startMinimized: false,
+  closeToTray: true,
+  autoUpdate: true,
+  restorePointBeforeApply: true,
+  holdTimerResolution: false,
+  standbyCleaner: false,
+  standbyThresholdMb: 1024,
+  freeMemoryThresholdMb: 2048
+}
+
+export function actionsFor(s: Pick<GameModeSettings, 'profile' | 'custom'>): GameModeActions {
+  return s.profile === 'custom' ? s.custom : GAME_MODE_PROFILES[s.profile]
+}

@@ -1,0 +1,149 @@
+import { useEffect, useRef } from 'react'
+import { Copy, Gamepad2, Gauge, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, X, Zap } from 'lucide-react'
+import { api } from './bridge'
+import { AppProvider, useApp, type PageId } from './state'
+import { Button, ConfirmHost, Toasts } from './ui'
+import iconUrl from './assets/icon.svg'
+import { Overview } from './pages/Overview'
+import { Optimize } from './pages/Optimize'
+import { GameModePage } from './pages/GameMode'
+import { Games } from './pages/Games'
+import { Boosts } from './pages/Boosts'
+import { Startup } from './pages/Startup'
+import { Profiles } from './pages/Profiles'
+import { SettingsPage } from './pages/Settings'
+
+const NAV: { id: PageId; title: string; icon: typeof Gauge }[] = [
+  { id: 'overview', title: 'Overview', icon: Gauge },
+  { id: 'optimize', title: 'Optimize', icon: SlidersHorizontal },
+  { id: 'gamemode', title: 'Game Mode', icon: Gamepad2 },
+  { id: 'games', title: 'Games', icon: Library },
+  { id: 'boosts', title: 'Boost-Ups', icon: Zap },
+  { id: 'startup', title: 'Startup apps', icon: Rocket },
+  { id: 'profiles', title: 'Profiles & sharing', icon: Share2 },
+  { id: 'settings', title: 'Settings', icon: Settings }
+]
+
+export function App(): React.JSX.Element {
+  return (
+    <AppProvider>
+      <Shell />
+    </AppProvider>
+  )
+}
+
+function Shell(): React.JSX.Element {
+  const { page, go, maximized } = useApp()
+  const main = useRef<HTMLElement>(null)
+  useEffect(() => {
+    main.current?.scrollTo({ top: 0 })
+  }, [page])
+
+  return (
+    <div className="shell">
+      <header className="titlebar">
+        <div className="brand">
+          <img src={iconUrl} alt="" width={18} height={18} />
+          <span>Tachyon</span>
+        </div>
+        <div className="winctl">
+          <button type="button" aria-label="Minimize" onClick={() => void api.windowControl('minimize')}>
+            <Minus size={15} />
+          </button>
+          <button type="button" aria-label={maximized ? 'Restore' : 'Maximize'} onClick={() => void api.windowControl('maximize')}>
+            {maximized ? <Copy size={13} /> : <Square size={12} />}
+          </button>
+          <button type="button" aria-label="Close" className="close" onClick={() => void api.windowControl('close')}>
+            <X size={16} />
+          </button>
+        </div>
+      </header>
+
+      <nav className="sidebar" aria-label="Sections">
+        <ul>
+          {NAV.map(({ id, title, icon: Icon }) => (
+            <li key={id}>
+              <button type="button" className={page === id ? 'cur' : ''} aria-current={page === id ? 'page' : undefined} onClick={() => go(id)}>
+                <Icon size={17} strokeWidth={1.9} />
+                <span>{title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        <GameModeBeacon />
+      </nav>
+
+      <main className="main" ref={main}>
+        <Banners />
+        <div className="page" key={page}>
+          {page === 'overview' && <Overview />}
+          {page === 'optimize' && <Optimize />}
+          {page === 'gamemode' && <GameModePage />}
+          {page === 'games' && <Games />}
+          {page === 'boosts' && <Boosts />}
+          {page === 'startup' && <Startup />}
+          {page === 'profiles' && <Profiles />}
+          {page === 'settings' && <SettingsPage />}
+        </div>
+      </main>
+      <ConfirmHost />
+      <Toasts />
+    </div>
+  )
+}
+
+function GameModeBeacon(): React.JSX.Element | null {
+  const { gm, go } = useApp()
+  if (!gm) return null
+  const { settings, status } = gm
+  const text = status.active ? (status.game ? status.game.name : 'Running manually') : settings.enabled ? 'Waiting for a game' : 'Off'
+  return (
+    <button type="button" className={`beacon${status.active ? ' live' : settings.enabled ? ' armed' : ''}`} onClick={() => go('gamemode')}>
+      <span className="beacon-dot" aria-hidden />
+      <span className="beacon-text">
+        <span className="beacon-label">Game Mode</span>
+        <span className="beacon-state">{text}</span>
+      </span>
+    </button>
+  )
+}
+
+function Banners(): React.JSX.Element {
+  const { sys, update, rebootNeeded, confirm } = useApp()
+  return (
+    <div className="banners">
+      {sys && !sys.isAdmin && (
+        <div className="banner warn">
+          <span>Tachyon is running without administrator rights, so most changes will fail. Close it and open it again with Run as administrator.</span>
+        </div>
+      )}
+      {update?.status === 'ready' && (
+        <div className="banner">
+          <span>Tachyon {update.version} is downloaded and ready.</span>
+          <Button variant="primary" onClick={() => void api.installUpdate()}>
+            Restart and update
+          </Button>
+        </div>
+      )}
+      {rebootNeeded && (
+        <div className="banner">
+          <span>Some changes take effect after you restart your PC.</span>
+          <Button
+            onClick={async () => {
+              if (
+                await confirm({
+                  title: 'Restart your PC?',
+                  body: 'Windows restarts in 5 seconds. Save anything you have open first.',
+                  confirm: 'Restart now'
+                })
+              )
+                void api.restartPc()
+            }}
+          >
+            Restart PC
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}

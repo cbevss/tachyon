@@ -1,0 +1,181 @@
+// PowerShell helpers loaded once into every host. Tweak scripts build on these.
+export const PRELUDE = String.raw`
+function Get-RootKey([string]$hive) {
+  switch ($hive.ToUpperInvariant()) {
+    'HKLM' { return [Microsoft.Win32.Registry]::LocalMachine }
+    'HKCU' { return [Microsoft.Win32.Registry]::CurrentUser }
+    'HKU'  { return [Microsoft.Win32.Registry]::Users }
+    'HKCR' { return [Microsoft.Win32.Registry]::ClassesRoot }
+    default { throw "Unknown hive $hive" }
+  }
+}
+
+# Returns @{ exists; kind; value } for a registry value. Binary values are hex strings.
+function Read-Reg([string]$path, [string]$name) {
+  $hive, $sub = $path -split '\\', 2
+  $key = (Get-RootKey $hive).OpenSubKey($sub, $false)
+  if ($null -eq $key) { return @{ exists = $false } }
+  try {
+    if ($key.GetValueNames() -notcontains $name) { return @{ exists = $false } }
+    $kind = $key.GetValueKind($name).ToString()
+    $v = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    switch ($kind) {
+      'DWord'  { $v = [uint32]([int64]$v -band 0xFFFFFFFFL) }
+      'QWord'  { $v = [uint64]$v }
+      'Binary' { $v = ([BitConverter]::ToString([byte[]]$v)) -replace '-', '' }
+      'MultiString' { $v = @($v) }
+    }
+    return @{ exists = $true; kind = $kind; value = $v }
+  } finally { $key.Close() }
+}
+
+function Write-Reg([string]$path, [string]$name, [string]$kind, $value) {
+  $hive, $sub = $path -split '\\', 2
+  $key = (Get-RootKey $hive).CreateSubKey($sub, $true)
+  if ($null -eq $key) { throw "Cannot open $path" }
+  try {
+    switch ($kind) {
+      'DWord'  { $key.SetValue($name, [BitConverter]::ToInt32([BitConverter]::GetBytes([uint32]$value), 0), [Microsoft.Win32.RegistryValueKind]::DWord) }
+      'QWord'  { $key.SetValue($name, [BitConverter]::ToInt64([BitConverter]::GetBytes([uint64]$value), 0), [Microsoft.Win32.RegistryValueKind]::QWord) }
+      'String' { $key.SetValue($name, [string]$value, [Microsoft.Win32.RegistryValueKind]::String) }
+      'ExpandString' { $key.SetValue($name, [string]$value, [Microsoft.Win32.RegistryValueKind]::ExpandString) }
+      'MultiString' { $key.SetValue($name, [string[]]@($value), [Microsoft.Win32.RegistryValueKind]::MultiString) }
+      'Binary' {
+        $hex = [string]$value
+        $bytes = New-Object byte[] ($hex.Length / 2)
+        for ($i = 0; $i -lt $bytes.Length; $i++) { $bytes[$i] = [Convert]::ToByte($hex.Substring($i * 2, 2), 16) }
+        $key.SetValue($name, $bytes, [Microsoft.Win32.RegistryValueKind]::Binary)
+      }
+      default { throw "Unsupported kind $kind" }
+    }
+  } finally { $key.Close() }
+}
+
+function Remove-Reg([string]$path, [string]$name) {
+  $hive, $sub = $path -split '\\', 2
+  $key = (Get-RootKey $hive).OpenSubKey($sub, $true)
+  if ($null -eq $key) { return }
+  try { $key.DeleteValue($name, $false) } finally { $key.Close() }
+}
+
+function Restore-Reg([string]$path, [string]$name, $saved) {
+  if ($null -eq $saved -or -not $saved.exists) { Remove-Reg $path $name }
+  else { Write-Reg $path $name $saved.kind $saved.value }
+}
+
+function Test-RegEq([string]$path, [string]$name, $want) {
+  $r = Read-Reg $path $name
+  if (-not $r.exists) { return $false }
+  return ([string]$r.value) -eq ([string]$want)
+}
+
+function Get-SubKeyNames([string]$path) {
+  $hive, $sub = $path -split '\\', 2
+  $key = (Get-RootKey $hive).OpenSubKey($sub, $false)
+  if ($null -eq $key) { return @() }
+  try { return @($key.GetSubKeyNames()) } finally { $key.Close() }
+}
+
+# Runs a native command without letting stderr trip ErrorActionPreference=Stop.
+function Invoke-Native([string]$file, [string[]]$argv) {
+  $prev = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $out = & $file @argv 2>&1 | ForEach-Object { "$_" }
+    return [pscustomobject]@{ code = $LASTEXITCODE; out = ($out -join [string][char]10) }
+  } finally { $ErrorActionPreference = $prev }
+}
+
+function Assert-Native([string]$file, [string[]]$argv) {
+  $r = Invoke-Native $file $argv
+  if ($r.code -ne 0) { throw "$file $($argv -join ' ') failed ($($r.code)): $($r.out)" }
+  return $r.out
+}
+
+# --- Services ---
+function Get-SvcStart([string]$name) {
+  $r = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$name" 'Start'
+  if (-not $r.exists) { return $null }
+  return [int]$r.value
+}
+function Set-SvcStart([string]$name, [int]$start, [bool]$stop) {
+  if ($null -eq (Get-SvcStart $name)) { return }
+  $mode = switch ($start) { 2 { 'Automatic' } 3 { 'Manual' } 4 { 'Disabled' } default { 'Manual' } }
+  try { Set-Service -Name $name -StartupType $mode -ErrorAction Stop }
+  catch { Write-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$name" 'Start' 'DWord' $start }
+  if ($stop) { Stop-Service -Name $name -Force -ErrorAction SilentlyContinue }
+  elseif ($start -eq 2) { Start-Service -Name $name -ErrorAction SilentlyContinue }
+}
+
+# --- Power plans ---
+function Get-ActiveSchemeGuid {
+  $o = Assert-Native 'powercfg.exe' @('/getactivescheme')
+  if ($o -match '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})') { return $Matches[1].ToLowerInvariant() }
+  throw 'Could not read the active power plan'
+}
+function Get-SchemeGuids {
+  $o = Assert-Native 'powercfg.exe' @('/list')
+  return @([regex]::Matches($o, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}') | ForEach-Object { $_.Value.ToLowerInvariant() })
+}
+# Returns @(ac, dc) for a power setting in a scheme, or $null when the setting is missing.
+function Get-PowerValue([string]$scheme, [string]$sub, [string]$setting) {
+  $r = Invoke-Native 'powercfg.exe' @('/query', $scheme, $sub, $setting)
+  if ($r.code -ne 0) { return $null }
+  $hex = @([regex]::Matches($r.out, '0x[0-9a-fA-F]{8}') | ForEach-Object { [Convert]::ToUInt32($_.Value.Substring(2), 16) })
+  if ($hex.Count -lt 2) { return $null }
+  return @($hex[$hex.Count - 2], $hex[$hex.Count - 1])
+}
+function Set-PowerValue([string]$scheme, [string]$sub, [string]$setting, [uint32]$ac, $dc) {
+  Assert-Native 'powercfg.exe' @('/setacvalueindex', $scheme, $sub, $setting, "$ac") | Out-Null
+  if ($null -ne $dc) { Assert-Native 'powercfg.exe' @('/setdcvalueindex', $scheme, $sub, $setting, "$dc") | Out-Null }
+}
+
+# --- Network adapters that carry traffic (physical, up, with an IPv4 gateway) ---
+function Get-ActiveAdapters {
+  @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' })
+}
+
+function Test-Admin {
+  ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}
+
+function Test-BitLockerOn {
+  try {
+    $v = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$($env:SystemDrive)'" -ErrorAction Stop
+    return ($v.ProtectionStatus -eq 1)
+  } catch { return $false }
+}
+
+function Get-BcdValue([string]$name) {
+  $r = Invoke-Native 'bcdedit.exe' @('/enum', '{current}')
+  if ($r.code -ne 0) { throw "bcdedit failed: $($r.out)" }
+  foreach ($line in ($r.out -split [string][char]10)) {
+    if ($line -match ('^\s*' + [regex]::Escape($name) + '\s+(\S+)')) { return $Matches[1] }
+  }
+  return $null
+}
+
+# Deletes files (and then empty folders) under $dir. Returns bytes freed. Locked files are skipped.
+function Clear-Folder([string]$dir, [double]$minAgeHours = 0) {
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return [int64]0 }
+  $freed = [int64]0
+  $cut = (Get-Date).AddHours(-$minAgeHours)
+  Get-ChildItem -LiteralPath $dir -Force -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+    if ($_.FullName -like '*\tachyon\*') { return }
+    if ($minAgeHours -gt 0 -and $_.LastWriteTime -gt $cut) { return }
+    $len = $_.Length
+    try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop; $freed += $len } catch {}
+  }
+  Get-ChildItem -LiteralPath $dir -Force -Recurse -Directory -ErrorAction SilentlyContinue |
+    Sort-Object { $_.FullName.Length } -Descending |
+    ForEach-Object { try { if (-not (Get-ChildItem -LiteralPath $_.FullName -Force -ErrorAction Stop | Select-Object -First 1)) { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } } catch {} }
+  return $freed
+}
+
+function Get-FolderSize([string]$dir) {
+  if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return [int64]0 }
+  $s = (Get-ChildItem -LiteralPath $dir -Force -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+  if ($null -eq $s) { return [int64]0 }
+  return [int64]$s
+}
+`

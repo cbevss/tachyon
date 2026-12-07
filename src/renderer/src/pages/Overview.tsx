@@ -1,0 +1,191 @@
+import { useMemo, useState } from 'react'
+import { CATEGORIES, PRESETS } from '@shared/catalog-meta'
+import { api } from '../bridge'
+import { Cone, type ConeSegment } from '../components/Cone'
+import { ago, clock, fmtBytes, useApp } from '../state'
+import { Button } from '../ui'
+
+export function Overview(): React.JSX.Element {
+  const { tweaks, tweaksLoading, go, gm, setTweaks, confirm, stats, sys, activity, toast } = useApp()
+  const [hot, setHot] = useState<string | null>(null)
+  const [freeing, setFreeing] = useState(false)
+
+  const segments = useMemo<ConeSegment[]>(
+    () =>
+      CATEGORIES.map((c) => {
+        const list = tweaks.filter((t) => t.category === c.id && t.state !== 'unsupported')
+        return { id: c.id, title: c.title, on: list.filter((t) => t.state === 'applied').length, total: list.length }
+      }),
+    [tweaks]
+  )
+  const on = segments.reduce((s, x) => s + x.on, 0)
+  const total = segments.reduce((s, x) => s + x.total, 0)
+
+  const rec = PRESETS[0]
+  const recLeft = tweaks.filter((t) => rec.tweaks.includes(t.id) && t.state !== 'applied' && t.state !== 'unsupported')
+
+  const applyRecommended = async (): Promise<void> => {
+    const ok = await confirm({
+      title: `Apply ${recLeft.length} recommended changes?`,
+      body: (
+        <>
+          <p>Tachyon backs up every value before it changes it, and creates a restore point first if that is turned on in Settings.</p>
+          <p>You can turn any change off again from Optimize.</p>
+        </>
+      ),
+      confirm: 'Apply changes'
+    })
+    if (ok) await setTweaks(recLeft.map((t) => t.id), true)
+  }
+
+  const ramPct = stats ? (stats.ramUsed / stats.ramTotal) * 100 : 0
+  const status = gm?.status
+
+  return (
+    <div className="overview">
+      <section className="hero">
+        <div className="hero-cone">
+          <Cone segments={segments} hot={hot} onHot={setHot} onPick={(id) => go('optimize', id)} charged={!!status?.active} />
+        </div>
+        <div className="hero-text">
+          <h1 className="hero-count">
+            {tweaksLoading && !tweaks.length ? (
+              'Reading your settings'
+            ) : (
+              <>
+                <span className="num">{on}</span> of {total} changes are on
+              </>
+            )}
+          </h1>
+          <p className="lede">Each sliver is one category. The brighter it burns, the more of it is tuned.</p>
+          <ul className="cat-list">
+            {segments.map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  className={hot === s.id ? 'hot' : ''}
+                  onMouseEnter={() => setHot(s.id)}
+                  onMouseLeave={() => setHot(null)}
+                  onFocus={() => setHot(s.id)}
+                  onBlur={() => setHot(null)}
+                  onClick={() => go('optimize', s.id)}
+                >
+                  <span className="cat-name">{s.title}</span>
+                  <span className="cat-bar" aria-hidden>
+                    <i style={{ width: `${s.total ? (s.on / s.total) * 100 : 0}%` }} />
+                  </span>
+                  <span className="cat-count">
+                    {s.on}/{s.total}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="hero-actions">
+            {recLeft.length > 0 ? (
+              <Button variant="primary" onClick={() => void applyRecommended()} disabled={tweaksLoading}>
+                Apply {recLeft.length} recommended changes
+              </Button>
+            ) : (
+              <span className="done-note">Every recommended change is on.</span>
+            )}
+            <Button onClick={() => go('optimize')}>Pick changes</Button>
+          </div>
+        </div>
+      </section>
+
+      <section className="readouts" aria-label="Live system readings">
+        <div className="readout">
+          <span className="r-label">Processor load</span>
+          <span className="r-value">{stats ? `${Math.round(stats.cpu)}%` : '–'}</span>
+        </div>
+        <div className="readout">
+          <span className="r-label">Memory in use</span>
+          <span className="r-value">
+            {stats ? fmtBytes(stats.ramUsed) : '–'}
+            <small> of {stats ? fmtBytes(stats.ramTotal) : '–'}</small>
+          </span>
+          <span className="meter" aria-hidden>
+            <i style={{ width: `${ramPct}%` }} />
+          </span>
+        </div>
+        <div className="readout">
+          <span className="r-label">Standby cache</span>
+          <span className="r-value">{fmtBytes(stats?.standby)}</span>
+          <Button
+            className="r-action"
+            busy={freeing}
+            onClick={async () => {
+              setFreeing(true)
+              try {
+                const r = await api.runBoostTask('ram.standby')
+                const res = r.results[0]
+                toast(res.ok ? `Freed ${fmtBytes(res.freedBytes ?? 0)} of standby memory` : (res.message ?? 'Could not free memory'), res.ok ? 'ok' : 'error')
+              } finally {
+                setFreeing(false)
+              }
+            }}
+          >
+            Free it
+          </Button>
+        </div>
+        <div className="readout">
+          <span className="r-label">Timer resolution</span>
+          <span className="r-value">{stats?.timerResolutionMs ? `${stats.timerResolutionMs.toFixed(stats.timerResolutionMs < 1 ? 2 : 1)} ms` : '–'}</span>
+        </div>
+        <div className="readout">
+          <span className="r-label">Game Mode</span>
+          <span className="r-value small">
+            {status?.active ? (
+              <>
+                {status.game?.name ?? 'Manual'}
+                {status.game && <small> for {clock(Date.now() - status.game.since)}</small>}
+              </>
+            ) : gm?.settings.enabled ? (
+              'Waiting for a game'
+            ) : (
+              'Off'
+            )}
+          </span>
+        </div>
+      </section>
+
+      <div className="split">
+        <section className="section">
+          <div className="section-head">
+            <h2>This PC</h2>
+          </div>
+          <dl className="specs">
+            <dt>Processor</dt>
+            <dd>{sys ? `${sys.cpu}, ${sys.cores} cores, ${sys.threads} threads` : '–'}</dd>
+            <dt>Graphics</dt>
+            <dd>{sys?.gpus.join(', ') || '–'}</dd>
+            <dt>Memory</dt>
+            <dd>{sys ? `${sys.ramGb} GB` : '–'}</dd>
+            <dt>Windows</dt>
+            <dd>{sys ? `${sys.os}, build ${sys.build}` : '–'}</dd>
+            <dt>Up for</dt>
+            <dd>{stats ? clock(stats.uptime * 1000) : '–'}</dd>
+          </dl>
+        </section>
+        <section className="section">
+          <div className="section-head">
+            <h2>Recent activity</h2>
+          </div>
+          {activity.length ? (
+            <ul className="activity">
+              {activity.slice(0, 7).map((a, i) => (
+                <li key={`${a.at}-${i}`} className={a.ok ? '' : 'bad'}>
+                  <span className="a-text">{a.text}</span>
+                  <span className="a-time">{ago(a.at)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">Nothing yet. Changes, Boost-Ups and Game Mode sessions show up here.</p>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}

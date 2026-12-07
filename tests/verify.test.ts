@@ -1,0 +1,99 @@
+// Verifies every optimization Tachyon can run.
+//
+// Always: every generated PowerShell script (status check, apply, revert with and without a
+// backup) parses cleanly, and every tweak has a unique id, a known category and a description.
+//
+// With TACHYON_ROUNDTRIP=1 in an elevated shell: each tweak is applied, checked, reverted and
+// checked again on this PC, and the original state must come back. This changes real system
+// settings for a few seconds each, so it never runs by default.
+import { afterAll, describe, expect, it } from 'vitest'
+import { CATEGORIES, PRESETS } from '../src/shared/catalog-meta'
+import { ps, psq } from '../src/main/ps'
+import { PRELUDE } from '../src/main/prelude'
+import { TWEAKS } from '../src/main/tweaks/catalog'
+import { compileApply, compileCheck, compileRevert, TweakEngine, type Backup } from '../src/main/tweaks/engine'
+import { decodeShare, encodeShare } from '../src/main/sharecode'
+import { BOOST_SCRIPTS } from '../src/main/boosts'
+
+afterAll(() => ps.dispose())
+
+const FAKE_BACKUP: Backup = { at: 0, reg: [{ exists: true, kind: 'DWord', value: 1 }], svc: [3], script: { any: 'thing' } }
+
+describe('catalog', () => {
+  it('has unique ids, known categories and real descriptions', () => {
+    const ids = new Set<string>()
+    for (const t of TWEAKS) {
+      expect(ids.has(t.id), t.id).toBe(false)
+      ids.add(t.id)
+      expect(CATEGORIES.some((c) => c.id === t.category), t.id).toBe(true)
+      expect(t.description.length, t.id).toBeGreaterThan(40)
+      expect(t.reg?.length || t.services?.length || t.script || t.native, `${t.id} does nothing`).toBeTruthy()
+    }
+  })
+
+  it('presets only reference real tweaks', () => {
+    const ids = new Set(TWEAKS.map((t) => t.id))
+    for (const p of PRESETS) for (const id of p.tweaks) expect(ids.has(id), `${p.id}: ${id}`).toBe(true)
+  })
+
+  it('share codes round-trip', () => {
+    const ids = new Set(TWEAKS.map((t) => t.id))
+    const payload = { v: 1 as const, name: 'Test', tweaks: PRESETS[1].tweaks }
+    const code = encodeShare(payload)
+    expect(code.startsWith('TCHY1.')).toBe(true)
+    expect(decodeShare(code, ids)).toEqual(payload)
+    expect(() => decodeShare('TCHY1.garbage!!', ids)).toThrow()
+  })
+})
+
+describe('generated PowerShell', () => {
+  it('parses without errors', async () => {
+    const scripts: { name: string; code: string }[] = [{ name: 'prelude', code: PRELUDE }]
+    for (const b of BOOST_SCRIPTS) scripts.push({ name: `boost ${b.id}`, code: b.code })
+    for (const t of TWEAKS.filter((x) => !x.native)) {
+      scripts.push({ name: `${t.id} check`, code: compileCheck(t) })
+      scripts.push({ name: `${t.id} apply`, code: compileApply(t) })
+      scripts.push({ name: `${t.id} revert`, code: compileRevert(t, FAKE_BACKUP) })
+      scripts.push({ name: `${t.id} revert (no backup)`, code: compileRevert(t, undefined) })
+    }
+    const errors = await ps.run<{ name: string; error: string }[] | null>(
+      `$out = @()
+       foreach ($s in ${psq(scripts)}) {
+         $tok = $null; $err = $null
+         [void][System.Management.Automation.Language.Parser]::ParseInput($s.code, [ref]$tok, [ref]$err)
+         foreach ($e in @($err)) { if ($e) { $out += @{ name = $s.name; error = "$($e.Message) at line $($e.Extent.StartLineNumber): $($e.Extent.Text)" } } }
+       }
+       return ,$out`,
+      120_000
+    )
+    const list = Array.isArray(errors) ? errors : errors ? [errors] : []
+    if (list.length) console.error(list)
+    expect(list).toEqual([])
+    console.log(`parsed ${scripts.length} scripts`)
+  })
+})
+
+const roundTrip = process.env.TACHYON_ROUNDTRIP === '1'
+
+describe.runIf(roundTrip)('apply and revert on this PC', () => {
+  const store = new Map<string, Backup>()
+  const engine = new TweakEngine(TWEAKS, { get: (id) => store.get(id), set: (id, b) => store.set(id, b), delete: (id) => store.delete(id) })
+  const only = process.env.TACHYON_ONLY?.split(',')
+
+  it('runs elevated', async () => {
+    expect(await ps.run<boolean>('return (Test-Admin)')).toBe(true)
+  })
+
+  for (const t of TWEAKS.filter((x) => !only || only.includes(x.id))) {
+    it(t.id, async () => {
+      const before = await engine.status(t.id)
+      if (before === 'unsupported') return console.log(`${t.id}: not available on this PC`)
+      const applied = await engine.apply(t.id)
+      expect(applied.error, `${t.id} apply`).toBeUndefined()
+      expect(applied.state, `${t.id} state after apply`).toBe('applied')
+      const reverted = await engine.revert(t.id)
+      expect(reverted.error, `${t.id} revert`).toBeUndefined()
+      expect(reverted.state, `${t.id} state after revert`).toBe(before)
+    }, 240_000)
+  }
+})
