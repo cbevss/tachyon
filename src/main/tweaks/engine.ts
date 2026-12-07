@@ -1,0 +1,187 @@
+import type { ApplyResult, TweakState } from '@shared/types'
+import { ps, psq } from '../ps'
+import type { TweakDef } from './types'
+
+export interface Backup {
+  at: number
+  reg?: unknown[]
+  svc?: (number | null)[]
+  script?: unknown
+  native?: unknown
+}
+
+export interface BackupStore {
+  get(id: string): Backup | undefined
+  set(id: string, b: Backup): void
+  delete(id: string): void
+}
+
+/** PowerShell that evaluates to one of applied/off/partial/unsupported for a tweak. */
+export function compileCheck(t: TweakDef): string {
+  const parts: string[] = []
+  for (const op of t.reg ?? []) {
+    parts.push(`$m++; if (Test-RegEq ${psq(op.path)} ${psq(op.name)} ${psq(String(op.value))}) { $n++ }`)
+  }
+  for (const s of t.services ?? []) {
+    parts.push(`$sv = Get-SvcStart ${psq(s.name)}; if ($null -ne $sv) { $m++; if ($sv -eq ${s.start}) { $n++ } }`)
+  }
+  if (t.script) {
+    parts.push(`$m++; $c = & { ${t.script.check} }; if ($c -is [array]) { $c = $c[-1] }; if ($c -eq $true) { $n++ }`)
+  }
+  const body = `$m = 0; $n = 0
+${parts.join('\n')}
+if ($m -eq 0) { 'unsupported' } elseif ($n -eq $m) { 'applied' } elseif ($n -eq 0) { 'off' } else { 'partial' }`
+  if (!t.applicable) return body
+  return `$ok = & { ${t.applicable} }; if ($ok -is [array]) { $ok = $ok[-1] }
+if ($ok -ne $true) { 'unsupported' } else {
+${body}
+}`
+}
+
+export function compileApply(t: TweakDef): string {
+  const lines: string[] = ['$st = @{ reg = @(); svc = @(); script = $null }', 'try {']
+  for (const op of t.reg ?? []) {
+    lines.push(`  $st.reg += ,(Read-Reg ${psq(op.path)} ${psq(op.name)})`)
+    lines.push(`  Write-Reg ${psq(op.path)} ${psq(op.name)} ${psq(op.kind)} ${psq(op.value)}`)
+  }
+  for (const s of t.services ?? []) {
+    lines.push(`  $cur = Get-SvcStart ${psq(s.name)}; $st.svc += ,$cur`)
+    lines.push(`  if ($null -ne $cur) { Set-SvcStart ${psq(s.name)} ${s.start} ${s.start === 4 ? '$true' : '$false'} }`)
+  }
+  if (t.script) {
+    lines.push(`  $x = & { ${t.script.apply} }; if ($x -is [array]) { $x = $x[-1] }; $st.script = $x`)
+  }
+  lines.push('} catch {')
+  // Roll back whatever already changed so a failed apply never leaves a half state without a backup.
+  ;(t.reg ?? []).forEach((op, i) => {
+    lines.push(`  if ($st.reg.Count -gt ${i}) { try { Restore-Reg ${psq(op.path)} ${psq(op.name)} $st.reg[${i}] } catch {} }`)
+  })
+  ;(t.services ?? []).forEach((s, i) => {
+    lines.push(`  if ($st.svc.Count -gt ${i} -and $null -ne $st.svc[${i}]) { try { Set-SvcStart ${psq(s.name)} ([int]$st.svc[${i}]) $false } catch {} }`)
+  })
+  lines.push('  throw', '}', 'return $st')
+  return lines.join('\n')
+}
+
+export function compileRevert(t: TweakDef, backup: Backup | undefined): string {
+  const lines: string[] = [`$S = ${backup ? psq({ reg: backup.reg ?? [], svc: backup.svc ?? [], script: backup.script ?? null }) : '$null'}`]
+  ;(t.reg ?? []).forEach((op, i) => {
+    const fallback = op.def === undefined ? `Remove-Reg ${psq(op.path)} ${psq(op.name)}` : `Write-Reg ${psq(op.path)} ${psq(op.name)} ${psq(op.kind)} ${psq(op.def)}`
+    lines.push(`if ($null -ne $S -and @($S.reg).Count -gt ${i}) { Restore-Reg ${psq(op.path)} ${psq(op.name)} @($S.reg)[${i}] } else { ${fallback} }`)
+  })
+  ;(t.services ?? []).forEach((s, i) => {
+    lines.push(
+      `$p = ${s.def}; if ($null -ne $S -and @($S.svc).Count -gt ${i} -and $null -ne @($S.svc)[${i}]) { $p = [int]@($S.svc)[${i}] }`,
+      `if ($null -ne (Get-SvcStart ${psq(s.name)})) { Set-SvcStart ${psq(s.name)} $p ($p -eq 4) }`
+    )
+  })
+  if (t.script) {
+    lines.push(`$State = $null; if ($null -ne $S) { $State = $S.script }`, `& { ${t.script.revert} } | Out-Null`)
+  }
+  lines.push('return $true')
+  return lines.join('\n')
+}
+
+export class TweakEngine {
+  constructor(
+    private tweaks: TweakDef[],
+    private backups: BackupStore
+  ) {}
+
+  get defs(): TweakDef[] {
+    return this.tweaks
+  }
+
+  async statusAll(): Promise<Record<string, TweakState>> {
+    const scripted = this.tweaks.filter((t) => !t.native)
+    const body = scripted
+      .map((t) => `try { $res[${psq(t.id)}] = (& { ${compileCheck(t)} }) } catch { $res[${psq(t.id)}] = 'unknown' }`)
+      .join('\n')
+    const raw = await ps.run<Record<string, string>>(`$res = @{}\n${body}\nreturn $res`, 120_000)
+    const out: Record<string, TweakState> = {}
+    for (const t of scripted) out[t.id] = normalizeState(raw?.[t.id])
+    await Promise.all(
+      this.tweaks
+        .filter((t) => t.native)
+        .map(async (t) => {
+          try {
+            out[t.id] = !(await t.native!.applicable()) ? 'unsupported' : (await t.native!.check()) ? 'applied' : 'off'
+          } catch {
+            out[t.id] = 'unknown'
+          }
+        })
+    )
+    return out
+  }
+
+  async status(id: string): Promise<TweakState> {
+    const t = this.get(id)
+    if (t.native) {
+      if (!(await t.native.applicable())) return 'unsupported'
+      return (await t.native.check()) ? 'applied' : 'off'
+    }
+    try {
+      return normalizeState(await ps.run<string>(compileCheck(t)))
+    } catch {
+      return 'unknown'
+    }
+  }
+
+  private get(id: string): TweakDef {
+    const t = this.tweaks.find((x) => x.id === id)
+    if (!t) throw new Error(`Unknown optimization ${id}`)
+    return t
+  }
+
+  async apply(id: string): Promise<ApplyResult> {
+    const t = this.get(id)
+    try {
+      let backup: Backup
+      if (t.native) {
+        backup = { at: Date.now(), native: await t.native.apply() }
+      } else {
+        const st = await ps.run<{ reg?: unknown[]; svc?: (number | null)[]; script?: unknown }>(compileApply(t), 120_000)
+        backup = { at: Date.now(), reg: st?.reg ?? [], svc: st?.svc ?? [], script: st?.script ?? null }
+      }
+      // Keep the oldest backup: it holds the values from before Tachyon touched anything.
+      if (!this.backups.get(id)) this.backups.set(id, backup)
+      t.after?.apply?.()
+      return { id, ok: true, state: await this.status(id) }
+    } catch (e) {
+      return { id, ok: false, state: await this.status(id).catch(() => 'unknown' as const), error: (e as Error).message }
+    }
+  }
+
+  async revert(id: string): Promise<ApplyResult> {
+    const t = this.get(id)
+    const backup = this.backups.get(id)
+    try {
+      if (t.native) await t.native.revert(backup?.native)
+      else await ps.run(compileRevert(t, backup), 120_000)
+      this.backups.delete(id)
+      t.after?.revert?.()
+      return { id, ok: true, state: await this.status(id) }
+    } catch (e) {
+      return { id, ok: false, state: await this.status(id).catch(() => 'unknown' as const), error: (e as Error).message }
+    }
+  }
+}
+
+function normalizeState(s: unknown): TweakState {
+  return s === 'applied' || s === 'off' || s === 'partial' || s === 'unsupported' ? s : 'unknown'
+}
+
+export async function createRestorePoint(description: string): Promise<void> {
+  await ps.run(
+    String.raw`
+    $k = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore'
+    $prev = Read-Reg $k 'SystemRestorePointCreationFrequency'
+    Write-Reg $k 'SystemRestorePointCreationFrequency' 'DWord' 0
+    try {
+      Enable-ComputerRestore -Drive "$env:SystemDrive\" -ErrorAction SilentlyContinue
+      Checkpoint-Computer -Description ${psq(description)} -RestorePointType MODIFY_SETTINGS -ErrorAction Stop
+    } finally { Restore-Reg $k 'SystemRestorePointCreationFrequency' $prev }
+    return $true`,
+    300_000
+  )
+}

@@ -1,0 +1,197 @@
+// Boost-Ups: one-shot maintenance tasks, bundled into groups that can run on demand
+// or on a schedule (startup, hourly, every 6 h, daily, or when a game starts).
+import type { BoostGroup, BoostTaskMeta, BoostTaskResult } from '@shared/types'
+import * as native from './native'
+import { ps } from './ps'
+import { createRestorePoint } from './tweaks/engine'
+
+interface BoostTask extends BoostTaskMeta {
+  run(): Promise<BoostTaskResult>
+}
+
+const SHADER_DIRS = String.raw`@(
+  "$env:LOCALAPPDATA\D3DSCache",
+  "$env:LOCALAPPDATA\NVIDIA\DXCache",
+  "$env:LOCALAPPDATA\NVIDIA\GLCache",
+  "$env:LOCALAPPDATA\NVIDIA Corporation\NV_Cache",
+  "$env:LOCALAPPDATA\AMD\DxCache",
+  "$env:LOCALAPPDATA\AMD\DxcCache",
+  "$env:LOCALAPPDATA\AMD\VkCache",
+  "$env:LOCALAPPDATA\AMD\GLCache",
+  "$env:LOCALAPPDATA\Intel\ShaderCache"
+)`
+
+/** Script source of every PowerShell-backed task, kept for the verification tests. */
+export const BOOST_SCRIPTS: { id: string; code: string }[] = []
+
+function psTask(meta: BoostTaskMeta, script: string, timeout = 300_000): BoostTask {
+  BOOST_SCRIPTS.push({ id: meta.id, code: script })
+  return {
+    ...meta,
+    async run() {
+      try {
+        const r = await ps.run<{ freed?: number; message?: string }>(script, timeout)
+        return { id: meta.id, ok: true, freedBytes: r?.freed ?? undefined, message: r?.message }
+      } catch (e) {
+        return { id: meta.id, ok: false, message: (e as Error).message }
+      }
+    }
+  }
+}
+
+export const BOOST_TASKS: BoostTask[] = [
+  {
+    id: 'ram.standby',
+    title: 'Free standby memory',
+    description: 'Empties the standby list, the cache of old file data that Windows is slow to give back. Prevents stutter when a game suddenly needs a lot of RAM.',
+    async run() {
+      const before = native.memoryLists()?.standbyBytes
+      const ok = native.purgeStandbyList()
+      const after = native.memoryLists()?.standbyBytes
+      return {
+        id: 'ram.standby',
+        ok,
+        freedBytes: before !== undefined && after !== undefined ? Math.max(0, before - after) : undefined,
+        message: ok ? undefined : 'Windows refused. Tachyon needs to run as administrator for this.'
+      }
+    }
+  },
+  {
+    id: 'ram.workingsets',
+    title: 'Trim app memory',
+    description: 'Asks every app to hand back memory it is not using right now. Apps page it back in when they need it, so run this before a game, not during.',
+    async run() {
+      const ok = native.emptyAllWorkingSets()
+      return { id: 'ram.workingsets', ok, message: ok ? undefined : 'Windows refused. Tachyon needs to run as administrator for this.' }
+    }
+  },
+  psTask(
+    { id: 'clean.temp', title: 'Clean temporary files', description: 'Deletes leftover files in your temp folder and the Windows temp folder. Files in use are skipped.' },
+    String.raw`$f = [int64]0; $f += Clear-Folder $env:TEMP 2; $f += Clear-Folder "$env:SystemRoot\Temp" 2; return @{ freed = $f }`
+  ),
+  psTask(
+    {
+      id: 'clean.shader',
+      title: 'Clear shader caches',
+      description: 'Clears DirectX, NVIDIA, AMD and Intel shader caches. Fixes stutter from corrupt caches after driver updates; games rebuild them on the next launch.'
+    },
+    String.raw`$f = [int64]0; foreach ($d in ${SHADER_DIRS}) { $f += Clear-Folder $d }; return @{ freed = $f }`
+  ),
+  psTask(
+    {
+      id: 'clean.wu',
+      title: 'Clean Windows Update downloads',
+      description: 'Deletes update packages Windows already installed. Pauses the update service for a moment while it works.',
+      slow: true
+    },
+    String.raw`
+      $svc = @('wuauserv', 'BITS') | Where-Object { (Get-Service $_ -ErrorAction SilentlyContinue).Status -eq 'Running' }
+      foreach ($s in $svc) { Stop-Service $s -Force -ErrorAction SilentlyContinue }
+      try { $f = Clear-Folder "$env:SystemRoot\SoftwareDistribution\Download" }
+      finally { foreach ($s in $svc) { Start-Service $s -ErrorAction SilentlyContinue } }
+      return @{ freed = $f }`
+  ),
+  psTask(
+    { id: 'clean.do', title: 'Clean Delivery Optimization cache', description: 'Deletes cached update pieces Windows keeps to share with other PCs.' },
+    String.raw`
+      $d = "$env:SystemRoot\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\Cache"
+      $before = Get-FolderSize $d
+      try { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop } catch { $null = Clear-Folder $d }
+      return @{ freed = [math]::Max(0, $before - (Get-FolderSize $d)) }`
+  ),
+  psTask(
+    { id: 'clean.dumps', title: 'Delete crash dumps and error reports', description: 'Removes memory dumps and queued error reports left behind by crashed apps and games.' },
+    String.raw`
+      $f = [int64]0
+      foreach ($d in @("$env:LOCALAPPDATA\CrashDumps", "$env:SystemRoot\Minidump", "$env:ProgramData\Microsoft\Windows\WER\ReportArchive", "$env:ProgramData\Microsoft\Windows\WER\ReportQueue", "$env:LOCALAPPDATA\Microsoft\Windows\WER")) { $f += Clear-Folder $d }
+      $m = "$env:SystemRoot\MEMORY.DMP"
+      if (Test-Path -LiteralPath $m) { $len = (Get-Item -LiteralPath $m -Force).Length; try { Remove-Item -LiteralPath $m -Force -ErrorAction Stop; $f += $len } catch {} }
+      return @{ freed = $f }`
+  ),
+  psTask(
+    {
+      id: 'clean.recycle',
+      title: 'Empty the Recycle Bin',
+      description: 'Permanently deletes everything in the Recycle Bin on every drive.',
+      destructive: true
+    },
+    String.raw`
+      $sh = New-Object -ComObject Shell.Application
+      $f = [int64]0
+      foreach ($i in @($sh.Namespace(10).Items())) { try { $f += [int64]$i.Size } catch {} }
+      Clear-RecycleBin -Force -ErrorAction SilentlyContinue
+      return @{ freed = $f }`
+  ),
+  psTask(
+    { id: 'net.flush', title: 'Refresh network caches', description: 'Flushes the DNS cache and the ARP table, so stale addresses never route you to the wrong server.' },
+    String.raw`
+      Clear-DnsClientCache -ErrorAction SilentlyContinue
+      Invoke-Native 'netsh.exe' @('interface', 'ip', 'delete', 'arpcache') | Out-Null
+      return @{ message = 'DNS and ARP caches cleared' }`
+  ),
+  psTask(
+    {
+      id: 'net.winsock',
+      title: 'Reset Winsock',
+      description: 'Rebuilds the Windows socket catalog, which fixes "connected but no internet" after VPNs or network filters misbehave. Needs a restart.',
+      destructive: true
+    },
+    String.raw`Assert-Native 'netsh.exe' @('winsock', 'reset') | Out-Null; return @{ message = 'Restart your PC to finish the reset' }`
+  ),
+  psTask(
+    { id: 'sys.explorer', title: 'Restart Explorer', description: 'Restarts the taskbar and desktop shell, which clears hangs and leaks in long sessions. Open folder windows close.' },
+    String.raw`
+      Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force
+      Start-Sleep -Milliseconds 1500
+      if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
+      return @{ message = 'Explorer restarted' }`
+  ),
+  psTask(
+    { id: 'sys.trim', title: 'TRIM SSDs', description: 'Tells every SSD which blocks are free, so write speed stays high. Hard drives are skipped.', slow: true },
+    String.raw`
+      $done = @()
+      foreach ($v in @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and $_.DriveType -eq 'Fixed' -and $_.FileSystemType -eq 'NTFS' })) {
+        $part = Get-Partition -DriveLetter $v.DriveLetter -ErrorAction SilentlyContinue
+        $disk = if ($part) { Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $_.DeviceId -eq "$($part.DiskNumber)" } }
+        if ($disk -and "$($disk.MediaType)" -eq 'HDD') { continue }
+        try { Optimize-Volume -DriveLetter $v.DriveLetter -ReTrim -ErrorAction Stop; $done += "$($v.DriveLetter):" } catch {}
+      }
+      return @{ message = $(if ($done.Count) { 'Trimmed ' + ($done -join ', ') } else { 'No SSD volumes found' }) }`,
+    900_000
+  ),
+  {
+    id: 'sys.restorepoint',
+    title: 'Create a restore point',
+    description: 'Saves a System Restore point you can roll back to from Windows recovery. Turns on System Restore for the system drive if it is off.',
+    slow: true,
+    async run() {
+      try {
+        await createRestorePoint('Tachyon Boost-Up')
+        return { id: 'sys.restorepoint', ok: true, message: 'Restore point created' }
+      } catch (e) {
+        return { id: 'sys.restorepoint', ok: false, message: (e as Error).message }
+      }
+    }
+  }
+]
+
+export const BOOST_MAP = new Map(BOOST_TASKS.map((t) => [t.id, t]))
+
+export const BUILTIN_GROUPS: BoostGroup[] = [
+  { id: 'quick', title: 'Quick boost', tasks: ['ram.standby', 'net.flush', 'clean.temp'], schedule: 'manual', builtin: true },
+  { id: 'pregame', title: 'Before every game', tasks: ['ram.standby', 'net.flush'], schedule: 'gameStart', builtin: true },
+  {
+    id: 'deep',
+    title: 'Deep clean',
+    tasks: ['clean.temp', 'clean.shader', 'clean.wu', 'clean.do', 'clean.dumps', 'sys.trim'],
+    schedule: 'manual',
+    builtin: true
+  },
+  { id: 'network', title: 'Network refresh', tasks: ['net.flush'], schedule: 'manual', builtin: true }
+]
+
+export const SCHEDULE_MS: Partial<Record<BoostGroup['schedule'], number>> = {
+  hourly: 3_600_000,
+  every6h: 21_600_000,
+  daily: 86_400_000
+}

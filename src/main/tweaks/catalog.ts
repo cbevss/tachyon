@@ -1,0 +1,1030 @@
+import type { TweakDef } from './types'
+import { nvidiaDrs } from '../nvidia'
+import { setMouseAcceleration } from '../native'
+
+const MM = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile'
+const GAMES_TASK = `${MM}\\Tasks\\Games`
+const DWM_USER_GPU = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
+const POL = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows'
+const CDM = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager'
+const DISPLAY_CLASS = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}'
+
+export const TACHYON_PLAN = '7ac40de1-7a2c-4b8e-9d1a-0c4f0b1e5d27'
+export const ULTIMATE_PLAN = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
+export const HIGH_PLAN = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
+export const BALANCED_PLAN = '381b4222-f694-41f0-9685-ff5bb260df2e'
+
+/** Builds a script tweak that sets one power setting (AC) on the active plan. */
+function currentPlanSetting(sub: string, setting: string, value: number) {
+  return {
+    check: String.raw`$v = Get-PowerValue 'SCHEME_CURRENT' '${sub}' '${setting}'; return ($null -ne $v -and $v[0] -eq ${value})`,
+    apply: String.raw`
+      $scheme = Get-ActiveSchemeGuid
+      $v = Get-PowerValue $scheme '${sub}' '${setting}'
+      if ($null -eq $v) { throw 'This power setting is not available on this PC' }
+      Set-PowerValue $scheme '${sub}' '${setting}' ${value} $null
+      Assert-Native 'powercfg.exe' @('/setactive', $scheme) | Out-Null
+      return @{ scheme = $scheme; ac = $v[0] }`,
+    revert: String.raw`
+      if ($null -eq $State) { return }
+      if ((Get-SchemeGuids) -notcontains $State.scheme) { return }
+      Set-PowerValue $State.scheme '${sub}' '${setting}' ([uint32]$State.ac) $null
+      if ((Get-ActiveSchemeGuid) -eq $State.scheme) { Assert-Native 'powercfg.exe' @('/setactive', $State.scheme) | Out-Null }`
+  }
+}
+
+export const TWEAKS: TweakDef[] = [
+  /* ============================== POWER ============================== */
+  {
+    id: 'power.plan',
+    category: 'power',
+    title: 'Tachyon performance power plan',
+    description:
+      'Creates and activates a plan built on Ultimate Performance: CPU never drops below full clocks, every core stays unparked, and PCIe, USB and disk power saving are off. Your previous plan is restored when you turn this off.',
+    impact: 3,
+    risk: 'safe',
+    reboot: false,
+    script: {
+      check: String.raw`return ((Get-ActiveSchemeGuid) -eq '${TACHYON_PLAN}')`,
+      apply: String.raw`
+        $ours = '${TACHYON_PLAN}'
+        $prev = Get-ActiveSchemeGuid
+        if ($prev -eq $ours) { $prev = '${BALANCED_PLAN}' }
+        if ((Get-SchemeGuids) -notcontains $ours) {
+          $r = Invoke-Native 'powercfg.exe' @('/duplicatescheme', '${ULTIMATE_PLAN}', $ours)
+          if ($r.code -ne 0) { $r = Invoke-Native 'powercfg.exe' @('/duplicatescheme', '${HIGH_PLAN}', $ours) }
+          if ($r.code -ne 0) { $r = Invoke-Native 'powercfg.exe' @('/duplicatescheme', '${BALANCED_PLAN}', $ours) }
+          if ($r.code -ne 0) { throw "Windows would not create a power plan: $($r.out)" }
+        }
+        Invoke-Native 'powercfg.exe' @('/changename', $ours, 'Tachyon Performance', 'Full clocks, no core parking, no PCIe/USB/disk power saving. Created by Tachyon.') | Out-Null
+        $set = @(
+          @('SUB_PROCESSOR','PROCTHROTTLEMIN','100'), @('SUB_PROCESSOR','PROCTHROTTLEMAX','100'),
+          @('SUB_PROCESSOR','CPMINCORES','100'), @('SUB_PROCESSOR','PERFBOOSTMODE','2'),
+          @('SUB_PCIEXPRESS','ASPM','0'), @('SUB_DISK','DISKIDLE','0'),
+          @('2a737441-1930-4402-8d77-b2bebba308a3','48e6b7a6-50f5-4782-a5d4-53bb8f07e226','0')
+        )
+        foreach ($s in $set) { Invoke-Native 'powercfg.exe' @('/setacvalueindex', $ours, $s[0], $s[1], $s[2]) | Out-Null }
+        Assert-Native 'powercfg.exe' @('/setactive', $ours) | Out-Null
+        return @{ prev = $prev }`,
+      revert: String.raw`
+        $ours = '${TACHYON_PLAN}'
+        $target = '${BALANCED_PLAN}'
+        if ($null -ne $State -and $State.prev) { $target = [string]$State.prev }
+        $all = Get-SchemeGuids
+        if ($all -notcontains $target) { $target = '${BALANCED_PLAN}' }
+        Assert-Native 'powercfg.exe' @('/setactive', $target) | Out-Null
+        if ($all -contains $ours) { Invoke-Native 'powercfg.exe' @('/delete', $ours) | Out-Null }`
+    }
+  },
+  {
+    id: 'power.throttling',
+    category: 'power',
+    title: 'Turn off power throttling',
+    description:
+      'Stops Windows from moving background and minimized apps onto efficiency mode. Keeps game launchers, voice chat and capture software at full speed.',
+    impact: 2,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power\\PowerThrottling', name: 'PowerThrottlingOff', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'power.parking',
+    category: 'power',
+    title: 'Keep all CPU cores unparked',
+    description:
+      'Sets the minimum unparked cores on your current plan to 100%, so a sudden load spike never waits for a sleeping core to wake. Already included in the Tachyon plan.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    script: currentPlanSetting('SUB_PROCESSOR', 'CPMINCORES', 100)
+  },
+  {
+    id: 'power.usb',
+    category: 'power',
+    title: 'Turn off USB selective suspend',
+    description:
+      'Stops Windows from putting USB ports to sleep on your current plan. Prevents mice, headsets and controllers from dropping out or waking up slowly.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    script: currentPlanSetting('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0)
+  },
+  {
+    id: 'power.aspm',
+    category: 'power',
+    title: 'Turn off PCIe link power saving',
+    description:
+      'Disables Link State Power Management on your current plan so the GPU and NVMe drives never pay the wake-up penalty of a low-power PCIe link.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    script: currentPlanSetting('SUB_PCIEXPRESS', 'ASPM', 0)
+  },
+  {
+    id: 'power.faststartup',
+    category: 'power',
+    title: 'Turn off Fast Startup',
+    description:
+      'Makes Shut down a real shutdown. Fast Startup hibernates the kernel, which carries stale driver state and uptime over to the next boot.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power', name: 'HiberbootEnabled', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'power.hibernate',
+    category: 'power',
+    title: 'Turn off hibernation',
+    description:
+      'Deletes hiberfil.sys, which frees disk space equal to a large share of your RAM. Leave this off on laptops that rely on hibernating when the battery runs low.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    script: {
+      check: String.raw`$r = Read-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'; return ($r.exists -and [int]$r.value -eq 0)`,
+      apply: String.raw`
+        $r = Read-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\Power' 'HibernateEnabled'
+        Assert-Native 'powercfg.exe' @('/hibernate', 'off') | Out-Null
+        return @{ wasOn = (-not $r.exists -or [int]$r.value -ne 0) }`,
+      revert: String.raw`if ($null -eq $State -or $State.wasOn) { Assert-Native 'powercfg.exe' @('/hibernate', 'on') | Out-Null }`
+    }
+  },
+
+  /* ============================== LATENCY ============================== */
+  {
+    id: 'latency.priosep',
+    category: 'latency',
+    title: 'Favor the foreground app in the scheduler',
+    description:
+      'Sets Win32PrioritySeparation to 0x26: short, variable quanta with a 3x boost for the window you are using. The game gets CPU time first.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\PriorityControl', name: 'Win32PrioritySeparation', kind: 'DWord', value: 0x26, def: 2 }]
+  },
+  {
+    id: 'latency.sysresp',
+    category: 'latency',
+    title: 'Reserve less CPU for background multimedia',
+    description:
+      'Lowers SystemResponsiveness from 20% to 10%, the minimum Windows honors, so the multimedia scheduler leaves more CPU for games.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: MM, name: 'SystemResponsiveness', kind: 'DWord', value: 10, def: 20 }]
+  },
+  {
+    id: 'latency.mmcss',
+    category: 'latency',
+    title: 'Give games top multimedia priority',
+    description:
+      'Raises the MMCSS "Games" task to high scheduling category, CPU priority 6 and high I/O priority, which games that register with MMCSS get automatically.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: GAMES_TASK, name: 'GPU Priority', kind: 'DWord', value: 8, def: 8 },
+      { path: GAMES_TASK, name: 'Priority', kind: 'DWord', value: 6, def: 2 },
+      { path: GAMES_TASK, name: 'Scheduling Category', kind: 'String', value: 'High', def: 'Medium' },
+      { path: GAMES_TASK, name: 'SFIO Priority', kind: 'String', value: 'High', def: 'Normal' }
+    ]
+  },
+  {
+    id: 'latency.gamemode',
+    category: 'latency',
+    title: 'Turn on Windows Game Mode',
+    description:
+      'Makes sure the built-in Game Mode is on. It pauses Windows Update installs and driver installs while a game runs. Works alongside Tachyon Game Mode.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\GameBar', name: 'AutoGameModeEnabled', kind: 'DWord', value: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\GameBar', name: 'AllowAutoGameMode', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'latency.timerglobal',
+    category: 'latency',
+    title: 'Let games set a global timer resolution',
+    description:
+      'Since Windows 10 2004 a timer request only affects the app that made it. This restores the old global behavior so 0.5 ms requests (from Tachyon or the game) reach everything.',
+    impact: 2,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel', name: 'GlobalTimerResolutionRequests', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'latency.dyntick',
+    category: 'latency',
+    title: 'Turn off dynamic tick',
+    description:
+      'Keeps the system timer ticking at a steady rate instead of pausing it when idle. Reduces timer jitter on some boards at the cost of slightly higher idle power.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Changes the boot configuration. If BitLocker is on, Tachyon refuses until you suspend it, otherwise Windows would ask for your recovery key.',
+    applicable: String.raw`return (Test-Admin)`,
+    script: {
+      check: String.raw`$v = Get-BcdValue 'disabledynamictick'; return ($null -ne $v -and $v -notmatch '^(No|Nein|Non|Nee|N.o|Nie)$')`,
+      apply: String.raw`
+        if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then apply this.' }
+        $prev = Get-BcdValue 'disabledynamictick'
+        Assert-Native 'bcdedit.exe' @('/set', 'disabledynamictick', 'yes') | Out-Null
+        return @{ had = ($null -ne $prev) }`,
+      revert: String.raw`
+        if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then revert this.' }
+        Invoke-Native 'bcdedit.exe' @('/deletevalue', 'disabledynamictick') | Out-Null`
+    }
+  },
+  {
+    id: 'latency.hpet',
+    category: 'latency',
+    title: 'Stop forcing the HPET platform clock',
+    description:
+      'Removes the "useplatformclock" boot flag if a tool or guide set it. Forcing HPET makes every timer read slower; modern Windows picks a better clock on its own.',
+    impact: 2,
+    risk: 'safe',
+    reboot: true,
+    applicable: String.raw`return (Test-Admin)`,
+    script: {
+      check: String.raw`return ($null -eq (Get-BcdValue 'useplatformclock'))`,
+      apply: String.raw`
+        $prev = Get-BcdValue 'useplatformclock'
+        if ($null -ne $prev) {
+          if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then apply this.' }
+          Assert-Native 'bcdedit.exe' @('/deletevalue', 'useplatformclock') | Out-Null
+        }
+        return @{ had = ($null -ne $prev) }`,
+      revert: String.raw`
+        if ($null -ne $State -and $State.had) { Assert-Native 'bcdedit.exe' @('/set', 'useplatformclock', 'true') | Out-Null }`
+    }
+  },
+
+  /* ============================== GRAPHICS ============================== */
+  {
+    id: 'graphics.hags',
+    category: 'graphics',
+    title: 'Hardware-accelerated GPU scheduling',
+    description:
+      'Lets the GPU manage its own memory and work queue, which trims a little CPU overhead and latency. Required for DLSS Frame Generation.',
+    impact: 2,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', name: 'HwSchMode', kind: 'DWord', value: 2 }]
+  },
+  {
+    id: 'graphics.windowed',
+    category: 'graphics',
+    title: 'Optimizations for windowed games',
+    description:
+      'Upgrades older DirectX 10/11 games in borderless windows to the flip presentation model, which gives them fullscreen-level latency and allows VRR.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return ([Environment]::OSVersion.Version.Build -ge 22000)`,
+    script: {
+      check: String.raw`$r = Read-Reg '${DWM_USER_GPU}' 'DirectXUserGlobalSettings'; return ($r.exists -and ([string]$r.value) -match 'SwapEffectUpgradeEnable=1;')`,
+      apply: String.raw`
+        $r = Read-Reg '${DWM_USER_GPU}' 'DirectXUserGlobalSettings'
+        $cur = ''
+        if ($r.exists) { $cur = [string]$r.value }
+        $new = (($cur -replace 'SwapEffectUpgradeEnable=\d;', '') + 'SwapEffectUpgradeEnable=1;')
+        Write-Reg '${DWM_USER_GPU}' 'DirectXUserGlobalSettings' 'String' $new
+        return @{ saved = $r }`,
+      revert: String.raw`
+        if ($null -ne $State) { Restore-Reg '${DWM_USER_GPU}' 'DirectXUserGlobalSettings' $State.saved; return }
+        $r = Read-Reg '${DWM_USER_GPU}' 'DirectXUserGlobalSettings'
+        if ($r.exists) { Write-Reg '${DWM_USER_GPU}' 'DirectXUserGlobalSettings' 'String' (([string]$r.value) -replace 'SwapEffectUpgradeEnable=\d;', '') }`
+    }
+  },
+  {
+    id: 'graphics.gamedvr',
+    category: 'graphics',
+    title: 'Turn off background recording',
+    description:
+      'Disables Game DVR, which silently keeps encoding the last minutes of gameplay. Frees GPU encoder time and VRAM. Use OBS or your GPU app for clips instead.',
+    impact: 3,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\System\\GameConfigStore', name: 'GameDVR_Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR', name: 'AppCaptureEnabled', kind: 'DWord', value: 0 },
+      { path: `${POL}\\GameDVR`, name: 'AllowGameDVR', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'graphics.gamebar',
+    category: 'graphics',
+    title: 'Stop the Xbox Game Bar overlay',
+    description: 'Stops Win+G and controller Xbox button from opening Game Bar, and hides its startup tips. Removes an overlay hook from every game.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\GameBar', name: 'UseNexusForGameBarEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKCU\\Software\\Microsoft\\GameBar', name: 'ShowStartupPanel', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'graphics.fso',
+    category: 'graphics',
+    title: 'Turn off fullscreen optimizations everywhere',
+    description:
+      'Gives exclusive-fullscreen games real exclusive fullscreen instead of a borderless window in disguise. Helps some older titles; per-game control is on the Games page.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\System\\GameConfigStore', name: 'GameDVR_FSEBehaviorMode', kind: 'DWord', value: 2 },
+      { path: 'HKCU\\System\\GameConfigStore', name: 'GameDVR_FSEBehavior', kind: 'DWord', value: 2 },
+      { path: 'HKCU\\System\\GameConfigStore', name: 'GameDVR_HonorUserFSEBehaviorMode', kind: 'DWord', value: 1 },
+      { path: 'HKCU\\System\\GameConfigStore', name: 'GameDVR_DXGIHonorFSEWindowsCompatible', kind: 'DWord', value: 1 },
+      { path: 'HKCU\\System\\GameConfigStore', name: 'GameDVR_EFSEFeatureFlags', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'graphics.msi',
+    category: 'graphics',
+    title: 'Message-signaled interrupts for the GPU',
+    description:
+      'Switches your graphics card from shared line-based interrupts to MSI, which cuts interrupt latency and DPC spikes. Most new drivers already do this; Tachyon makes sure.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: true,
+    applicable: String.raw`return (@(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' }).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $devs = @(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' })
+        if ($devs.Count -eq 0) { return $false }
+        foreach ($d in $devs) {
+          if (-not (Test-RegEq "HKLM\SYSTEM\CurrentControlSet\Enum\$($d.InstanceId)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties" 'MSISupported' 1)) { return $false }
+        }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($d in @(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' })) {
+          $p = "HKLM\SYSTEM\CurrentControlSet\Enum\$($d.InstanceId)\Device Parameters\Interrupt Management\MessageSignaledInterruptProperties"
+          $saved += @{ path = $p; prev = (Read-Reg $p 'MSISupported') }
+          Write-Reg $p 'MSISupported' 'DWord' 1
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -eq $State) { return }
+        foreach ($i in @($State.items)) { Restore-Reg $i.path 'MSISupported' $i.prev }`
+    }
+  },
+  {
+    id: 'graphics.ulps',
+    category: 'graphics',
+    title: 'Turn off AMD ULPS',
+    description:
+      'Disables Ultra Low Power State on AMD Radeon cards, which can cause clock drops, flicker and slow wake-ups on secondary monitors and multi-GPU systems.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    applicable: String.raw`
+      foreach ($s in (Get-SubKeyNames '${DISPLAY_CLASS}' | Where-Object { $_ -match '^\d{4}$' })) {
+        if ((Read-Reg "${DISPLAY_CLASS}\$s" 'EnableUlps').exists) { return $true }
+      }
+      return $false`,
+    script: {
+      check: String.raw`
+        $found = $false
+        foreach ($s in (Get-SubKeyNames '${DISPLAY_CLASS}' | Where-Object { $_ -match '^\d{4}$' })) {
+          $r = Read-Reg "${DISPLAY_CLASS}\$s" 'EnableUlps'
+          if ($r.exists) { $found = $true; if ([int]$r.value -ne 0) { return $false } }
+        }
+        return $found`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($s in (Get-SubKeyNames '${DISPLAY_CLASS}' | Where-Object { $_ -match '^\d{4}$' })) {
+          $p = "${DISPLAY_CLASS}\$s"
+          $r = Read-Reg $p 'EnableUlps'
+          if ($r.exists) { $saved += @{ path = $p; prev = $r }; Write-Reg $p 'EnableUlps' 'DWord' 0 }
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -ne $State) { foreach ($i in @($State.items)) { Restore-Reg $i.path 'EnableUlps' $i.prev }; return }
+        foreach ($s in (Get-SubKeyNames '${DISPLAY_CLASS}' | Where-Object { $_ -match '^\d{4}$' })) {
+          if ((Read-Reg "${DISPLAY_CLASS}\$s" 'EnableUlps').exists) { Write-Reg "${DISPLAY_CLASS}\$s" 'EnableUlps' 'DWord' 1 }
+        }`
+    }
+  },
+  {
+    id: 'graphics.nvidia',
+    category: 'graphics',
+    title: 'NVIDIA global profile for performance',
+    description:
+      'Edits the NVIDIA driver global profile: prefer maximum performance, Low Latency Mode on, threaded optimization on, texture filtering set to high performance. Original values are restored when you turn it off.',
+    impact: 3,
+    risk: 'safe',
+    reboot: false,
+    native: nvidiaDrs
+  },
+  {
+    id: 'graphics.nvtelemetry',
+    category: 'graphics',
+    title: 'Turn off NVIDIA telemetry',
+    description: 'Opts out of NVIDIA driver data collection and disables the telemetry container on drivers that still ship it.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return (Test-Path 'HKLM:\SOFTWARE\NVIDIA Corporation')`,
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\NVIDIA Corporation\\NvControlPanel2\\Client', name: 'OptInOrOutPreference', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\NVIDIA Corporation\\Global\\FTS', name: 'EnableRID44231', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\NVIDIA Corporation\\Global\\FTS', name: 'EnableRID64640', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\NVIDIA Corporation\\Global\\FTS', name: 'EnableRID66610', kind: 'DWord', value: 0 }
+    ],
+    services: [{ name: 'NvTelemetryContainer', start: 4, def: 2 }]
+  },
+
+  /* ============================== INPUT ============================== */
+  {
+    id: 'input.mouseaccel',
+    category: 'input',
+    title: 'Turn off mouse acceleration',
+    description:
+      'Disables "Enhance pointer precision" so the cursor moves the same distance for the same hand movement, whatever the speed. Essential for consistent aim.',
+    impact: 3,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Control Panel\\Mouse', name: 'MouseSpeed', kind: 'String', value: '0', def: '1' },
+      { path: 'HKCU\\Control Panel\\Mouse', name: 'MouseThreshold1', kind: 'String', value: '0', def: '6' },
+      { path: 'HKCU\\Control Panel\\Mouse', name: 'MouseThreshold2', kind: 'String', value: '0', def: '10' }
+    ],
+    after: { apply: () => setMouseAcceleration(false), revert: () => setMouseAcceleration(true) }
+  },
+  {
+    id: 'input.keyboard',
+    category: 'input',
+    title: 'Fastest key repeat',
+    description: 'Sets the shortest repeat delay and the fastest repeat rate, so held keys respond sooner in menus, chat and builders.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Control Panel\\Keyboard', name: 'KeyboardDelay', kind: 'String', value: '0', def: '1' },
+      { path: 'HKCU\\Control Panel\\Keyboard', name: 'KeyboardSpeed', kind: 'String', value: '31', def: '31' }
+    ]
+  },
+  {
+    id: 'input.stickykeys',
+    category: 'input',
+    title: 'Stop Sticky Keys pop-ups',
+    description: 'Turns off the shortcuts that open Sticky, Filter and Toggle Keys when you tap Shift five times or hold it, which alt-tabs you out mid-match.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Control Panel\\Accessibility\\StickyKeys', name: 'Flags', kind: 'String', value: '506', def: '510' },
+      { path: 'HKCU\\Control Panel\\Accessibility\\Keyboard Response', name: 'Flags', kind: 'String', value: '122', def: '126' },
+      { path: 'HKCU\\Control Panel\\Accessibility\\ToggleKeys', name: 'Flags', kind: 'String', value: '58', def: '62' }
+    ]
+  },
+
+  /* ============================== NETWORK ============================== */
+  {
+    id: 'net.nagle',
+    category: 'network',
+    title: "Turn off Nagle's algorithm",
+    description:
+      'Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to every connected adapter.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    script: {
+      check: String.raw`
+        $ifs = @(Get-ActiveAdapters | ForEach-Object { $_.NetAdapter.InterfaceGuid })
+        if ($ifs.Count -eq 0) { return $false }
+        foreach ($g in $ifs) {
+          $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g"
+          if (-not (Test-RegEq $p 'TcpAckFrequency' 1) -or -not (Test-RegEq $p 'TCPNoDelay' 1)) { return $false }
+        }
+        return $true`,
+      apply: String.raw`
+        $ifs = @(Get-ActiveAdapters | ForEach-Object { $_.NetAdapter.InterfaceGuid })
+        if ($ifs.Count -eq 0) { throw 'No connected network adapter found' }
+        $saved = @()
+        foreach ($g in $ifs) {
+          $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g"
+          $saved += @{ path = $p; ack = (Read-Reg $p 'TcpAckFrequency'); nd = (Read-Reg $p 'TCPNoDelay') }
+          Write-Reg $p 'TcpAckFrequency' 'DWord' 1
+          Write-Reg $p 'TCPNoDelay' 'DWord' 1
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -ne $State) {
+          foreach ($i in @($State.items)) { Restore-Reg $i.path 'TcpAckFrequency' $i.ack; Restore-Reg $i.path 'TCPNoDelay' $i.nd }
+          return
+        }
+        foreach ($g in @(Get-ActiveAdapters | ForEach-Object { $_.NetAdapter.InterfaceGuid })) {
+          $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g"
+          Remove-Reg $p 'TcpAckFrequency'; Remove-Reg $p 'TCPNoDelay'
+        }`
+    }
+  },
+  {
+    id: 'net.throttle',
+    category: 'network',
+    title: 'Turn off network throttling',
+    description:
+      'Removes the cap Windows puts on non-multimedia network traffic while audio or video plays, so game packets are never held back by a music stream.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: MM, name: 'NetworkThrottlingIndex', kind: 'DWord', value: 0xffffffff, def: 10 }]
+  },
+  {
+    id: 'net.tcp',
+    category: 'network',
+    title: 'Tune the TCP stack',
+    description:
+      'Sets receive-window auto-tuning to Normal, turns on Receive Side Scaling so packet work spreads across cores, and turns off window-scaling heuristics.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    script: {
+      check: String.raw`
+        $t = Get-NetTCPSetting -SettingName Internet -ErrorAction SilentlyContinue
+        $g = Get-NetOffloadGlobalSetting -ErrorAction SilentlyContinue
+        return ($null -ne $t -and "$($t.AutoTuningLevelLocal)" -eq 'Normal' -and "$($g.ReceiveSideScaling)" -eq 'Enabled')`,
+      apply: String.raw`
+        $t = Get-NetTCPSetting -SettingName Internet -ErrorAction SilentlyContinue
+        $g = Get-NetOffloadGlobalSetting -ErrorAction SilentlyContinue
+        $st = @{ tuning = "$($t.AutoTuningLevelLocal)"; rss = "$($g.ReceiveSideScaling)" }
+        Assert-Native 'netsh.exe' @('int', 'tcp', 'set', 'global', 'autotuninglevel=normal') | Out-Null
+        Set-NetOffloadGlobalSetting -ReceiveSideScaling Enabled -ErrorAction Stop
+        Invoke-Native 'netsh.exe' @('int', 'tcp', 'set', 'heuristics', 'disabled') | Out-Null
+        return $st`,
+      revert: String.raw`
+        if ($null -eq $State) { return }
+        if ($State.tuning) { Invoke-Native 'netsh.exe' @('int', 'tcp', 'set', 'global', "autotuninglevel=$($State.tuning.ToLowerInvariant())") | Out-Null }
+        if ($State.rss -eq 'Disabled') { Set-NetOffloadGlobalSetting -ReceiveSideScaling Disabled -ErrorAction SilentlyContinue }`
+    }
+  },
+  {
+    id: 'net.nicpower',
+    category: 'network',
+    title: 'Turn off network adapter power saving',
+    description:
+      'Disables Energy-Efficient Ethernet, Green Ethernet and "allow the computer to turn off this device" on connected adapters. Prevents link micro-sleeps that show up as ping spikes.',
+    impact: 2,
+    risk: 'safe',
+    reboot: true,
+    applicable: String.raw`return (@(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up').Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $keys = @('*EEE','EEELinkAdvertisement','AdvancedEEE','EnableGreenEthernet','GreenEthernet','PowerSavingMode','ULPMode')
+        $ads = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')
+        if ($ads.Count -eq 0) { return $false }
+        foreach ($a in $ads) {
+          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+            if ("$($p.RegistryValue)" -ne '0') { return $false }
+          }
+          $pm = Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue
+          if ($pm -and "$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled') { return $false }
+        }
+        return $true`,
+      apply: String.raw`
+        $keys = @('*EEE','EEELinkAdvertisement','AdvancedEEE','EnableGreenEthernet','GreenEthernet','PowerSavingMode','ULPMode')
+        $saved = @()
+        foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
+          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+            $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = "$($p.RegistryValue)" }
+            Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction SilentlyContinue
+          }
+          $pm = Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue
+          if ($pm -and "$($pm.AllowComputerToTurnOffDevice)" -eq 'Enabled') {
+            $saved += @{ adapter = $a.Name; key = '@pm'; value = 'Enabled' }
+            Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -NoRestart -ErrorAction SilentlyContinue
+          }
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -eq $State) { return }
+        foreach ($i in @($State.items)) {
+          if ($i.key -eq '@pm') { Set-NetAdapterPowerManagement -Name $i.adapter -AllowComputerToTurnOffDevice Enabled -NoRestart -ErrorAction SilentlyContinue }
+          else { Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue }
+        }`
+    }
+  },
+  {
+    id: 'net.dns',
+    category: 'network',
+    title: 'Use Cloudflare DNS',
+    description:
+      'Points connected adapters at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    script: {
+      check: String.raw`
+        $ads = @(Get-ActiveAdapters)
+        if ($ads.Count -eq 0) { return $false }
+        foreach ($a in $ads) {
+          $s = @((Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
+          if ($s.Count -eq 0 -or $s[0] -ne '1.1.1.1') { return $false }
+        }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        $ads = @(Get-ActiveAdapters)
+        if ($ads.Count -eq 0) { throw 'No connected network adapter found' }
+        foreach ($a in $ads) {
+          $g = $a.NetAdapter.InterfaceGuid
+          $v4 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" 'NameServer'
+          $v6 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$g" 'NameServer'
+          $saved += @{ index = $a.InterfaceIndex; v4 = $(if ($v4.exists) { [string]$v4.value } else { '' }); v6 = $(if ($v6.exists) { [string]$v6.value } else { '' }) }
+          Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses @('1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001') -ErrorAction Stop
+        }
+        Clear-DnsClientCache -ErrorAction SilentlyContinue
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $items = @()
+        if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-ActiveAdapters | ForEach-Object { @{ index = $_.InterfaceIndex; v4 = ''; v6 = '' } }) }
+        foreach ($i in $items) {
+          $list = @(([string]$i.v4 + ',' + [string]$i.v6) -split '[,\s]+' | Where-Object { $_ })
+          if ($list.Count -eq 0) { Set-DnsClientServerAddress -InterfaceIndex $i.index -ResetServerAddresses -ErrorAction SilentlyContinue }
+          else { Set-DnsClientServerAddress -InterfaceIndex $i.index -ServerAddresses $list -ErrorAction SilentlyContinue }
+        }
+        Clear-DnsClientCache -ErrorAction SilentlyContinue`
+    }
+  },
+  {
+    id: 'net.qos',
+    category: 'network',
+    title: 'Release reserved QoS bandwidth',
+    description: 'Sets the QoS Packet Scheduler bandwidth limit to 0%, so no share of your connection is held back for prioritized system traffic.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\Psched`, name: 'NonBestEffortLimit', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'net.do',
+    category: 'network',
+    title: 'Stop peer-to-peer update sharing',
+    description:
+      'Delivery Optimization uploads Windows updates to other PCs on the internet using your bandwidth. This keeps downloads, but only from Microsoft.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\DeliveryOptimization`, name: 'DODownloadMode', kind: 'DWord', value: 0 }]
+  },
+
+  /* ============================== MEMORY & STORAGE ============================== */
+  {
+    id: 'memory.pagingexec',
+    category: 'memory',
+    title: 'Keep the kernel in RAM',
+    description: 'Stops Windows from paging kernel-mode drivers and system code to disk, avoiding hitches when they are needed again. Best with 16 GB of RAM or more.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management', name: 'DisablePagingExecutive', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'memory.compression',
+    category: 'memory',
+    title: 'Turn off memory compression',
+    description:
+      'Stops Windows from compressing idle memory pages, which costs CPU time. Only worth it with 32 GB of RAM or more; with less RAM, compression helps.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    applicable: String.raw`return (Test-Admin)`,
+    script: {
+      check: String.raw`return (-not (Get-MMAgent).MemoryCompression)`,
+      apply: String.raw`Disable-MMAgent -MemoryCompression -ErrorAction Stop; return @{ ok = $true }`,
+      revert: String.raw`Enable-MMAgent -MemoryCompression -ErrorAction Stop`
+    }
+  },
+  {
+    id: 'memory.lastaccess',
+    category: 'memory',
+    title: 'Stop last-access timestamps',
+    description: 'Stops NTFS from writing a timestamp every time a file is read. Fewer disk writes while games stream assets.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', name: 'NtfsDisableLastAccessUpdate', kind: 'DWord', value: 0x80000001, def: 0x80000002 }]
+  },
+  {
+    id: 'memory.8dot3',
+    category: 'memory',
+    title: 'Stop creating 8.3 short file names',
+    description: 'Stops NTFS from generating legacy DOS-style names for every new file, which speeds up folders with many files such as shader caches.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', name: 'NtfsDisable8dot3NameCreation', kind: 'DWord', value: 1, def: 2 }]
+  },
+
+  /* ============================== SERVICES ============================== */
+  {
+    id: 'services.sysmain',
+    category: 'services',
+    title: 'Turn off SysMain (Superfetch)',
+    description:
+      'SysMain preloads apps into RAM and can cause disk and CPU bursts mid-game. On an SSD the speed-up it gives is small. Keep it if Windows is on a hard drive.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    services: [{ name: 'SysMain', start: 4, def: 2 }]
+  },
+  {
+    id: 'services.search',
+    category: 'services',
+    title: 'Turn off search indexing',
+    description: 'Stops the Windows Search indexer from crawling your files in the background. Start menu file search becomes slower; app search still works.',
+    impact: 2,
+    risk: 'advanced',
+    reboot: false,
+    services: [{ name: 'WSearch', start: 4, def: 2 }]
+  },
+  {
+    id: 'services.spooler',
+    category: 'services',
+    title: 'Turn off the print spooler',
+    description: 'Only if you never print. Frees a background service and closes a long history of spooler security holes.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    services: [{ name: 'Spooler', start: 4, def: 2 }]
+  },
+  {
+    id: 'services.unused',
+    category: 'services',
+    title: 'Turn off rarely used services',
+    description: 'Disables Fax, Downloaded Maps Manager and Retail Demo, which almost no gaming PC uses.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    services: [
+      { name: 'Fax', start: 4, def: 3 },
+      { name: 'MapsBroker', start: 4, def: 2 },
+      { name: 'RetailDemo', start: 4, def: 3 }
+    ]
+  },
+
+  /* ============================== PRIVACY & BACKGROUND ============================== */
+  {
+    id: 'privacy.telemetry',
+    category: 'privacy',
+    title: 'Minimize Windows telemetry',
+    description:
+      'Sets diagnostic data to the lowest level your edition allows and disables the Connected User Experiences service that uploads it in the background.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\DataCollection`, name: 'AllowTelemetry', kind: 'DWord', value: 0 },
+      { path: `${POL}\\DataCollection`, name: 'DoNotShowFeedbackNotifications', kind: 'DWord', value: 1 }
+    ],
+    services: [
+      { name: 'DiagTrack', start: 4, def: 2 },
+      { name: 'dmwappushservice', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'privacy.adid',
+    category: 'privacy',
+    title: 'Turn off the advertising ID',
+    description: 'Stops apps from using a per-user ID to personalize ads across apps.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\AdvertisingInfo', name: 'Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: `${POL}\\AdvertisingInfo`, name: 'DisabledByGroupPolicy', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.activity',
+    category: 'privacy',
+    title: 'Turn off activity history',
+    description: 'Stops Windows from recording which apps and files you open and uploading the timeline.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\System`, name: 'EnableActivityFeed', kind: 'DWord', value: 0 },
+      { path: `${POL}\\System`, name: 'PublishUserActivities', kind: 'DWord', value: 0 },
+      { path: `${POL}\\System`, name: 'UploadUserActivities', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.bing',
+    category: 'privacy',
+    title: 'Keep Start search local',
+    description: 'Removes Bing web results from Start menu search, which makes search faster and keeps what you type on your PC.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer', name: 'DisableSearchBoxSuggestions', kind: 'DWord', value: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search', name: 'BingSearchEnabled', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.tips',
+    category: 'privacy',
+    title: 'Turn off tips, suggestions and silent app installs',
+    description: 'Stops Start, Settings and the lock screen from showing promotions, and stops Windows from installing suggested apps on its own.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: CDM, name: 'SubscribedContent-338388Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SubscribedContent-338389Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SubscribedContent-353694Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SubscribedContent-353696Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SystemPaneSuggestionsEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SilentInstalledAppsEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SoftLandingEnabled', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'privacy.bgapps',
+    category: 'privacy',
+    title: 'Stop Store apps running in the background',
+    description:
+      'Blocks Microsoft Store apps from running when you are not using them. Desktop apps are not affected. Store apps such as Phone Link stop sending notifications.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsRunInBackground', kind: 'DWord', value: 2 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications', name: 'GlobalUserDisabled', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.copilot',
+    category: 'privacy',
+    title: 'Turn off Copilot in Windows',
+    description: 'Applies the Windows policy that turns off the built-in Copilot sidebar and its taskbar button.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot', name: 'TurnOffWindowsCopilot', kind: 'DWord', value: 1 },
+      { path: `${POL}\\WindowsCopilot`, name: 'TurnOffWindowsCopilot', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.recall',
+    category: 'privacy',
+    title: 'Turn off Recall snapshots',
+    description: 'Stops Windows Recall from taking and analyzing screenshots of your activity on Copilot+ PCs.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsAI', name: 'DisableAIDataAnalysis', kind: 'DWord', value: 1 },
+      { path: `${POL}\\WindowsAI`, name: 'DisableAIDataAnalysis', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.widgets',
+    category: 'privacy',
+    title: 'Turn off Widgets',
+    description: 'Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Dsh', name: 'AllowNewsAndInterests', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.edge',
+    category: 'privacy',
+    title: 'Stop Edge running in the background',
+    description: 'Turns off Startup Boost and background mode, so Microsoft Edge uses no RAM or CPU when its window is closed.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'StartupBoostEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'BackgroundModeEnabled', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.wer',
+    category: 'privacy',
+    title: 'Turn off error reporting uploads',
+    description: 'Stops Windows Error Reporting from collecting crash dumps and sending them to Microsoft after an app crashes.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\Windows Error Reporting', name: 'Disabled', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'privacy.feedback',
+    category: 'privacy',
+    title: 'Stop feedback requests',
+    description: 'Stops Windows from asking you to rate it and send feedback.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Siuf\\Rules', name: 'NumberOfSIUFInPeriod', kind: 'DWord', value: 0 }]
+  },
+
+  /* ============================== VISUALS & RESPONSIVENESS ============================== */
+  {
+    id: 'visuals.effects',
+    category: 'visuals',
+    title: 'Visual effects for performance',
+    description:
+      'Turns off window animations, fades, shadows and Aero Peek, but keeps font smoothing and thumbnails. Windows feel snappier. Takes effect after you sign out.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VisualEffects', name: 'VisualFXSetting', kind: 'DWord', value: 3, def: 0 },
+      { path: 'HKCU\\Control Panel\\Desktop', name: 'UserPreferencesMask', kind: 'Binary', value: '9012038010000000', def: '9E3E078012000000' },
+      { path: 'HKCU\\Control Panel\\Desktop\\WindowMetrics', name: 'MinAnimate', kind: 'String', value: '0', def: '1' },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'TaskbarAnimations', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\DWM', name: 'EnableAeroPeek', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'visuals.transparency',
+    category: 'visuals',
+    title: 'Turn off transparency',
+    description: 'Removes the blur behind the taskbar, Start and windows, which saves a little GPU time on every frame the desktop composes.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', name: 'EnableTransparency', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'visuals.menudelay',
+    category: 'visuals',
+    title: 'Instant menus',
+    description: 'Removes the 400 ms delay before submenus open.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Control Panel\\Desktop', name: 'MenuShowDelay', kind: 'String', value: '0', def: '400' }]
+  },
+  {
+    id: 'visuals.startupdelay',
+    category: 'visuals',
+    title: 'Start apps without the sign-in delay',
+    description: 'Windows deliberately waits before launching startup apps. This removes the wait so your desktop is ready sooner.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Serialize', name: 'StartupDelayInMSec', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'visuals.shutdown',
+    category: 'visuals',
+    title: 'Faster shutdown and hung-app timeouts',
+    description: 'Gives frozen apps and services 2 seconds instead of up to 20 before Windows moves on at shutdown or offers to close them.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control', name: 'WaitToKillServiceTimeout', kind: 'String', value: '2000', def: '5000' },
+      { path: 'HKCU\\Control Panel\\Desktop', name: 'HungAppTimeout', kind: 'String', value: '2000' },
+      { path: 'HKCU\\Control Panel\\Desktop', name: 'WaitToKillAppTimeout', kind: 'String', value: '2000' }
+    ]
+  },
+
+  /* ============================== UPDATES ============================== */
+  {
+    id: 'updates.drivers',
+    category: 'updates',
+    title: 'Stop Windows Update replacing drivers',
+    description: 'Windows Update often swaps your GPU driver for an older one. This keeps the drivers you installed yourself. Security updates are unaffected.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\WindowsUpdate`, name: 'ExcludeWUDriversInQualityUpdate', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'updates.reboot',
+    category: 'updates',
+    title: 'No automatic restarts while signed in',
+    description: 'Windows Update waits for you to restart instead of rebooting the PC overnight with your game or downloads open.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\WindowsUpdate\\AU`, name: 'NoAutoRebootWithLoggedOnUsers', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'updates.store',
+    category: 'updates',
+    title: 'Stop Store apps auto-updating',
+    description: 'Prevents the Microsoft Store from downloading app updates in the background. Update from the Store library when it suits you.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsStore', name: 'AutoDownload', kind: 'DWord', value: 2 }]
+  }
+]
+
+export const TWEAK_MAP = new Map(TWEAKS.map((t) => [t.id, t]))

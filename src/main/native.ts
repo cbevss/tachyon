@@ -1,0 +1,344 @@
+// Direct Win32 / NT calls through koffi. Everything here is synchronous and cheap.
+import koffi from 'koffi'
+
+type Handle = bigint | null
+
+const isWin = process.platform === 'win32'
+
+const kernel32 = isWin ? koffi.load('kernel32.dll') : null
+const ntdll = isWin ? koffi.load('ntdll.dll') : null
+const user32 = isWin ? koffi.load('user32.dll') : null
+const advapi32 = isWin ? koffi.load('advapi32.dll') : null
+const psapi = isWin ? koffi.load('psapi.dll') : null
+const shell32 = isWin ? koffi.load('shell32.dll') : null
+
+koffi.alias('HANDLE', 'void *')
+koffi.alias('HWND', 'void *')
+koffi.alias('DWORD', 'uint32_t')
+koffi.alias('BOOL', 'int')
+
+const PROCESSENTRY32W = koffi.struct('PROCESSENTRY32W', {
+  dwSize: 'uint32_t',
+  cntUsage: 'uint32_t',
+  th32ProcessID: 'uint32_t',
+  th32DefaultHeapID: 'uintptr_t',
+  th32ModuleID: 'uint32_t',
+  cntThreads: 'uint32_t',
+  th32ParentProcessID: 'uint32_t',
+  pcPriClassBase: 'int32_t',
+  dwFlags: 'uint32_t',
+  szExeFile: koffi.array('char16_t', 260, 'String')
+})
+
+const LUID = koffi.struct('LUID', { LowPart: 'uint32_t', HighPart: 'int32_t' })
+const TOKEN_PRIVILEGES = koffi.struct('TOKEN_PRIVILEGES', {
+  PrivilegeCount: 'uint32_t',
+  Luid: LUID,
+  Attributes: 'uint32_t'
+})
+
+const EnumWindowsProc = koffi.proto('int __stdcall EnumWindowsProc(HWND hwnd, intptr_t lParam)')
+
+const f = isWin
+  ? {
+      CreateToolhelp32Snapshot: kernel32!.func('HANDLE __stdcall CreateToolhelp32Snapshot(DWORD dwFlags, DWORD pid)'),
+      Process32FirstW: kernel32!.func('BOOL __stdcall Process32FirstW(HANDLE h, _Inout_ PROCESSENTRY32W *pe)'),
+      Process32NextW: kernel32!.func('BOOL __stdcall Process32NextW(HANDLE h, _Inout_ PROCESSENTRY32W *pe)'),
+      OpenProcess: kernel32!.func('HANDLE __stdcall OpenProcess(DWORD access, BOOL inherit, DWORD pid)'),
+      CloseHandle: kernel32!.func('BOOL __stdcall CloseHandle(HANDLE h)'),
+      QueryFullProcessImageNameW: kernel32!.func(
+        'BOOL __stdcall QueryFullProcessImageNameW(HANDLE h, DWORD flags, _Out_ char16_t *buf, _Inout_ DWORD *size)'
+      ),
+      SetPriorityClass: kernel32!.func('BOOL __stdcall SetPriorityClass(HANDLE h, DWORD cls)'),
+      GetPriorityClass: kernel32!.func('DWORD __stdcall GetPriorityClass(HANDLE h)'),
+      TerminateProcess: kernel32!.func('BOOL __stdcall TerminateProcess(HANDLE h, uint32_t code)'),
+      ProcessIdToSessionId: kernel32!.func('BOOL __stdcall ProcessIdToSessionId(DWORD pid, _Out_ DWORD *session)'),
+      GetCurrentProcess: kernel32!.func('HANDLE __stdcall GetCurrentProcess()'),
+      NtSuspendProcess: ntdll!.func('long __stdcall NtSuspendProcess(HANDLE h)'),
+      NtResumeProcess: ntdll!.func('long __stdcall NtResumeProcess(HANDLE h)'),
+      NtSetTimerResolution: ntdll!.func('long __stdcall NtSetTimerResolution(uint32_t desired, uint8_t set, _Out_ uint32_t *current)'),
+      NtQueryTimerResolution: ntdll!.func(
+        'long __stdcall NtQueryTimerResolution(_Out_ uint32_t *coarsest, _Out_ uint32_t *finest, _Out_ uint32_t *current)'
+      ),
+      NtSetSystemInformation: ntdll!.func('long __stdcall NtSetSystemInformation(int cls, uint32_t *info, uint32_t len)'),
+      NtQuerySystemInformation: ntdll!.func(
+        'long __stdcall NtQuerySystemInformation(int cls, _Out_ uint8_t *info, uint32_t len, _Out_ uint32_t *retLen)'
+      ),
+      SystemParametersInfoW: user32!.func('BOOL __stdcall SystemParametersInfoW(uint32_t action, uint32_t uiParam, _Inout_ int32_t *pv, uint32_t winIni)'),
+      EnumWindows: user32!.func('BOOL __stdcall EnumWindows(EnumWindowsProc *cb, intptr_t lParam)'),
+      IsWindowVisible: user32!.func('BOOL __stdcall IsWindowVisible(HWND h)'),
+      GetWindowThreadProcessId: user32!.func('DWORD __stdcall GetWindowThreadProcessId(HWND h, _Out_ DWORD *pid)'),
+      GetWindowTextLengthW: user32!.func('int __stdcall GetWindowTextLengthW(HWND h)'),
+      GetForegroundWindow: user32!.func('HWND __stdcall GetForegroundWindow()'),
+      OpenProcessToken: advapi32!.func('BOOL __stdcall OpenProcessToken(HANDLE h, DWORD access, _Out_ HANDLE *token)'),
+      LookupPrivilegeValueW: advapi32!.func('BOOL __stdcall LookupPrivilegeValueW(const char16_t *system, const char16_t *name, _Out_ LUID *luid)'),
+      AdjustTokenPrivileges: advapi32!.func(
+        'BOOL __stdcall AdjustTokenPrivileges(HANDLE token, BOOL disableAll, TOKEN_PRIVILEGES *state, DWORD len, void *prev, void *retLen)'
+      ),
+      EmptyWorkingSet: psapi!.func('BOOL __stdcall EmptyWorkingSet(HANDLE h)')
+    }
+  : null
+
+const TH32CS_SNAPPROCESS = 0x2
+const PROCESS_TERMINATE = 0x0001
+const PROCESS_SET_QUOTA = 0x0100
+const PROCESS_SET_INFORMATION = 0x0200
+const PROCESS_QUERY_INFORMATION = 0x0400
+const PROCESS_SUSPEND_RESUME = 0x0800
+const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+const INVALID_HANDLE = 0xffffffffffffffffn
+
+export const PRIORITY = {
+  idle: 0x40,
+  belowNormal: 0x4000,
+  normal: 0x20,
+  aboveNormal: 0x8000,
+  high: 0x80
+} as const
+
+export interface ProcEntry {
+  pid: number
+  ppid: number
+  exe: string
+}
+
+function valid(h: Handle): h is bigint {
+  return h !== null && h !== 0n && h !== INVALID_HANDLE
+}
+
+function withProcess<T>(pid: number, access: number, fn: (h: bigint) => T): T | undefined {
+  if (!f) return undefined
+  const h = f.OpenProcess(access, 0, pid) as Handle
+  if (!valid(h)) return undefined
+  try {
+    return fn(h)
+  } finally {
+    f.CloseHandle(h)
+  }
+}
+
+export function listProcesses(): ProcEntry[] {
+  if (!f) return []
+  const snap = f.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) as Handle
+  if (!valid(snap)) return []
+  const out: ProcEntry[] = []
+  try {
+    const pe: Record<string, unknown> = { dwSize: koffi.sizeof(PROCESSENTRY32W) }
+    let ok = f.Process32FirstW(snap, pe)
+    while (ok) {
+      out.push({ pid: pe.th32ProcessID as number, ppid: pe.th32ParentProcessID as number, exe: String(pe.szExeFile) })
+      ok = f.Process32NextW(snap, pe)
+    }
+  } finally {
+    f.CloseHandle(snap)
+  }
+  return out
+}
+
+export function processPath(pid: number): string | undefined {
+  return withProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION, (h) => {
+    const buf = Buffer.alloc(32768 * 2)
+    const size = [32768]
+    if (!f!.QueryFullProcessImageNameW(h, 0, buf, size)) return undefined
+    return buf.toString('utf16le', 0, size[0] * 2)
+  })
+}
+
+export function sessionOf(pid: number): number | undefined {
+  if (!f) return undefined
+  const s = [0]
+  return f.ProcessIdToSessionId(pid, s) ? s[0] : undefined
+}
+
+export function suspendProcess(pid: number): boolean {
+  return withProcess(pid, PROCESS_SUSPEND_RESUME, (h) => f!.NtSuspendProcess(h) === 0) ?? false
+}
+
+export function resumeProcess(pid: number): boolean {
+  return withProcess(pid, PROCESS_SUSPEND_RESUME, (h) => f!.NtResumeProcess(h) === 0) ?? false
+}
+
+export function terminateProcess(pid: number): boolean {
+  return withProcess(pid, PROCESS_TERMINATE, (h) => !!f!.TerminateProcess(h, 0)) ?? false
+}
+
+export function getPriority(pid: number): number | undefined {
+  return withProcess(pid, PROCESS_QUERY_LIMITED_INFORMATION, (h) => (f!.GetPriorityClass(h) as number) || undefined)
+}
+
+export function setPriority(pid: number, cls: number): boolean {
+  return withProcess(pid, PROCESS_SET_INFORMATION, (h) => !!f!.SetPriorityClass(h, cls)) ?? false
+}
+
+/** Pids that own a visible, titled top-level window. */
+export function windowedPids(): Set<number> {
+  const pids = new Set<number>()
+  if (!f) return pids
+  const cb = koffi.register((hwnd: bigint) => {
+    if (f.IsWindowVisible(hwnd) && f.GetWindowTextLengthW(hwnd) > 0) {
+      const pid = [0]
+      f.GetWindowThreadProcessId(hwnd, pid)
+      if (pid[0]) pids.add(pid[0])
+    }
+    return 1
+  }, koffi.pointer(EnumWindowsProc))
+  try {
+    f.EnumWindows(cb, 0)
+  } finally {
+    koffi.unregister(cb)
+  }
+  return pids
+}
+
+export function foregroundPid(): number | undefined {
+  if (!f) return undefined
+  const hwnd = f.GetForegroundWindow() as Handle
+  if (!valid(hwnd)) return undefined
+  const pid = [0]
+  f.GetWindowThreadProcessId(hwnd, pid)
+  return pid[0] || undefined
+}
+
+/* ---------------- Timer resolution ---------------- */
+
+export interface TimerRes {
+  coarsestMs: number
+  finestMs: number
+  currentMs: number
+}
+
+export function queryTimerResolution(): TimerRes | undefined {
+  if (!f) return undefined
+  const a = [0]
+  const b = [0]
+  const c = [0]
+  if (f.NtQueryTimerResolution(a, b, c) !== 0) return undefined
+  return { coarsestMs: a[0] / 10_000, finestMs: b[0] / 10_000, currentMs: c[0] / 10_000 }
+}
+
+let timerHeld = false
+/** Requests the finest timer resolution (usually 0.5 ms) for as long as Tachyon holds it. */
+export function holdTimerResolution(on: boolean): number | undefined {
+  if (!f) return undefined
+  const q = queryTimerResolution()
+  if (!q) return undefined
+  if (on === timerHeld) return queryTimerResolution()?.currentMs
+  const cur = [0]
+  f.NtSetTimerResolution(Math.round(q.finestMs * 10_000), on ? 1 : 0, cur)
+  timerHeld = on
+  return cur[0] / 10_000
+}
+
+export function isTimerHeld(): boolean {
+  return timerHeld
+}
+
+/* ---------------- Memory ---------------- */
+
+const SystemMemoryListInformation = 80
+const MemoryEmptyWorkingSets = 2
+const MemoryPurgeStandbyList = 4
+const MemoryPurgeLowPriorityStandbyList = 5
+
+const enabledPrivs = new Set<string>()
+export function enablePrivilege(name: string): boolean {
+  if (!f) return false
+  if (enabledPrivs.has(name)) return true
+  const tok: Handle[] = [null]
+  const TOKEN_ADJUST_PRIVILEGES = 0x20
+  const TOKEN_QUERY = 0x8
+  if (!f.OpenProcessToken(f.GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, tok)) return false
+  const token = tok[0]
+  if (!valid(token)) return false
+  try {
+    const luid: Record<string, number> = {}
+    if (!f.LookupPrivilegeValueW(null, name, luid)) return false
+    const tp = { PrivilegeCount: 1, Luid: luid, Attributes: 2 }
+    const ok = !!f.AdjustTokenPrivileges(token, 0, tp, 0, null, null)
+    // AdjustTokenPrivileges succeeds even when the privilege is missing; only count it as on when elevated.
+    if (ok) enabledPrivs.add(name)
+    return ok
+  } finally {
+    f.CloseHandle(token)
+  }
+}
+
+function memoryCommand(cmd: number): boolean {
+  if (!f) return false
+  enablePrivilege('SeProfileSingleProcessPrivilege')
+  enablePrivilege('SeIncreaseQuotaPrivilege')
+  return f.NtSetSystemInformation(SystemMemoryListInformation, [cmd], 4) === 0
+}
+
+export function purgeStandbyList(lowPriorityOnly = false): boolean {
+  return memoryCommand(lowPriorityOnly ? MemoryPurgeLowPriorityStandbyList : MemoryPurgeStandbyList)
+}
+
+export function emptyAllWorkingSets(): boolean {
+  return memoryCommand(MemoryEmptyWorkingSets)
+}
+
+export function trimProcessWorkingSet(pid: number): boolean {
+  return withProcess(pid, PROCESS_SET_QUOTA | PROCESS_QUERY_INFORMATION, (h) => !!f!.EmptyWorkingSet(h)) ?? false
+}
+
+export interface MemoryLists {
+  standbyBytes: number
+  freeBytes: number
+  modifiedBytes: number
+}
+
+/** Standby/free/modified list sizes. Needs elevation; returns undefined otherwise. */
+export function memoryLists(): MemoryLists | undefined {
+  if (!f) return undefined
+  enablePrivilege('SeProfileSingleProcessPrivilege')
+  // SYSTEM_MEMORY_LIST_INFORMATION: 5 ULONG_PTR, PageCountByPriority[8], RepurposedPagesByPriority[8], ModifiedPageCountPageFile
+  const size = 8 * (5 + 8 + 8 + 1)
+  const buf = Buffer.alloc(size)
+  const ret = [0]
+  if (f.NtQuerySystemInformation(SystemMemoryListInformation, buf, size, ret) !== 0) return undefined
+  const page = 4096
+  const q = (i: number): number => Number(buf.readBigUInt64LE(i * 8))
+  let standby = 0
+  for (let i = 0; i < 8; i++) standby += q(5 + i)
+  return { freeBytes: (q(0) + q(1)) * page, modifiedBytes: q(2) * page, standbyBytes: standby * page }
+}
+
+/* ---------------- Input ---------------- */
+
+const SPI_SETMOUSE = 0x0004
+const SPIF_UPDATEINIFILE = 0x01
+const SPIF_SENDCHANGE = 0x02
+
+/** Applies mouse acceleration immediately (the registry change alone needs a sign-out). */
+export function setMouseAcceleration(on: boolean): void {
+  if (!f) return
+  try {
+    f.SystemParametersInfoW(SPI_SETMOUSE, 0, on ? [6, 10, 1] : [0, 0, 0], SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)
+  } catch {
+    /* best effort */
+  }
+}
+
+/* ---------------- elevation ---------------- */
+
+const elev = isWin
+  ? {
+      IsUserAnAdmin: shell32!.func('BOOL __stdcall IsUserAnAdmin()'),
+      ShellExecuteW: shell32!.func(
+        'intptr_t __stdcall ShellExecuteW(HWND hwnd, const char16_t *op, const char16_t *file, const char16_t *params, const char16_t *dir, int show)'
+      )
+    }
+  : null
+
+/** True when this process runs with an elevated administrator token. */
+export function isElevated(): boolean {
+  return elev ? elev.IsUserAnAdmin() !== 0 : true
+}
+
+/** Starts a copy of this program through the UAC prompt. False if the user declined or it failed. */
+export function relaunchElevated(exe: string, args: string[]): boolean {
+  if (!elev) return false
+  const params = args.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(' ')
+  return Number(elev.ShellExecuteW(null, 'runas', exe, params || null, null, 1)) > 32
+}

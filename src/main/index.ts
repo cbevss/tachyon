@@ -1,0 +1,665 @@
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron'
+import { join } from 'node:path'
+import { existsSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import type { TachyonApi, ApiEvent } from '@shared/api'
+import { API_METHODS } from '@shared/api'
+import type {
+  ActivityEntry,
+  AppSettings,
+  ApplyResult,
+  BoostGroup,
+  BoostRun,
+  GameEntry,
+  GameModeSettings,
+  GameView,
+  Profile,
+  RunningProcess,
+  TweakState,
+  TweakView
+} from '@shared/types'
+import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS } from '@shared/catalog-meta'
+import { JsonFile } from './store'
+import { ps } from './ps'
+import * as native from './native'
+import { TWEAKS } from './tweaks/catalog'
+import { TweakEngine, createRestorePoint, type Backup } from './tweaks/engine'
+import { GameMode, restoreSession, setKeepTimer, type Session } from './gamemode'
+import { customGame, detectGames, readGameTweaks, setGameTweak } from './games'
+import { BOOST_MAP, BOOST_TASKS, BUILTIN_GROUPS, SCHEDULE_MS } from './boosts'
+import { listStartup, setStartup } from './startup'
+import { getSystemInfo, liveStats, setLaunchAtStartup } from './system'
+import { decodeShare, encodeShare } from './sharecode'
+import * as updater from './updater'
+
+const hidden = process.argv.includes('--hidden')
+
+// Tachyon needs administrator rights for nearly everything it does. The exe itself runs as the
+// invoking user (Chromium's sandboxed helper processes cannot start from a requireAdministrator
+// exe), so it asks for elevation here and hands over to the elevated copy.
+if (app.isPackaged && !process.argv.includes('--no-elevate') && !native.isElevated()) {
+  if (native.relaunchElevated(process.execPath, process.argv.slice(1))) {
+    app.exit(0)
+    process.exit(0)
+  }
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+  process.exit(0)
+}
+app.setAppUserModelId('gg.tachyon.app')
+
+const dataDir = app.getPath('userData')
+const store = {
+  settings: new JsonFile<AppSettings>(join(dataDir, 'settings.json'), DEFAULT_SETTINGS),
+  gameMode: new JsonFile<GameModeSettings>(join(dataDir, 'gamemode.json'), DEFAULT_GAME_MODE),
+  backups: new JsonFile<Record<string, Backup>>(join(dataDir, 'backups.json'), {}),
+  profiles: new JsonFile<Profile[]>(join(dataDir, 'profiles.json'), []),
+  boosts: new JsonFile<{ groups: BoostGroup[]; history: BoostRun[] }>(join(dataDir, 'boosts.json'), { groups: BUILTIN_GROUPS, history: [] }),
+  games: new JsonFile<{ detected: GameEntry[]; custom: GameEntry[]; noTrigger: string[] }>(join(dataDir, 'games.json'), {
+    detected: [],
+    custom: [],
+    noTrigger: []
+  }),
+  activity: new JsonFile<ActivityEntry[]>(join(dataDir, 'activity.json'), []),
+  session: new JsonFile<{ session: Session | null }>(join(dataDir, 'session.json'), { session: null })
+}
+
+const engine = new TweakEngine(TWEAKS, {
+  get: (id) => store.backups.get()[id],
+  set: (id, b) => store.backups.update((d) => void (d[id] = b)),
+  delete: (id) => store.backups.update((d) => void delete d[id])
+})
+
+let win: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+let statusCache: Record<string, TweakState> = {}
+let errors: Record<string, string> = {}
+let restorePointDone = false
+
+function emit(event: ApiEvent, payload: unknown): void {
+  win?.webContents.send(`evt:${event}`, payload)
+}
+
+function log(kind: ActivityEntry['kind'], text: string, ok = true): void {
+  const entry: ActivityEntry = { at: Date.now(), kind, text, ok }
+  store.activity.update((a) => {
+    a.unshift(entry)
+    a.splice(300)
+  })
+  emit('activity', entry)
+}
+
+function notify(title: string, body: string): void {
+  if (!Notification.isSupported()) return
+  new Notification({ title, body, icon: iconPath(), silent: true }).show()
+}
+
+function iconPath(): string {
+  const p = join(app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'), 'icon.png')
+  return existsSync(p) ? p : ''
+}
+
+/* ---------------- Tweaks ---------------- */
+
+function tweakViews(): TweakView[] {
+  const backups = store.backups.get()
+  return TWEAKS.map(({ id, category, title, description, impact, risk, reboot, warning }) => ({
+    id,
+    category,
+    title,
+    description,
+    impact,
+    risk,
+    reboot,
+    warning,
+    state: statusCache[id] ?? 'unknown',
+    error: errors[id],
+    hasBackup: !!backups[id]
+  }))
+}
+
+async function refreshStatus(): Promise<TweakView[]> {
+  statusCache = await engine.statusAll()
+  emit('tweaks', tweakViews())
+  return tweakViews()
+}
+
+async function ensureRestorePoint(): Promise<void> {
+  if (restorePointDone || !store.settings.get().restorePointBeforeApply) return
+  restorePointDone = true
+  try {
+    await createRestorePoint('Before Tachyon optimizations')
+    log('system', 'Created a restore point')
+  } catch (e) {
+    log('system', `Restore point skipped: ${(e as Error).message}`, false)
+  }
+}
+
+async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<ApplyResult[]> {
+  if (mode === 'apply' && ids.length) await ensureRestorePoint()
+  const results: ApplyResult[] = []
+  for (const id of ids) {
+    const r = mode === 'apply' ? await engine.apply(id) : await engine.revert(id)
+    statusCache[id] = r.state
+    if (r.ok) delete errors[id]
+    else errors[id] = r.error ?? 'Failed'
+    results.push(r)
+    emit('tweaks', tweakViews())
+  }
+  const ok = results.filter((r) => r.ok).length
+  const failed = results.length - ok
+  if (results.length) {
+    const name = results.length === 1 ? TWEAKS.find((t) => t.id === results[0].id)?.title : `${ok} optimizations`
+    log(mode, `${mode === 'apply' ? 'Applied' : 'Reverted'} ${name}${failed ? ` (${failed} failed)` : ''}`, failed === 0)
+  }
+  return results
+}
+
+/* ---------------- Games ---------------- */
+
+let gamesLoaded = false
+async function loadGames(refresh: boolean): Promise<void> {
+  if (gamesLoaded && !refresh) return
+  const detected = await detectGames()
+  store.games.update((g) => (g.detected = detected))
+  gamesLoaded = true
+}
+
+function allGames(): GameEntry[] {
+  const g = store.games.get()
+  return [...g.detected, ...g.custom]
+}
+
+async function gameViews(): Promise<GameView[]> {
+  const games = allGames()
+  const states = await readGameTweaks(games.map((g) => g.exe).filter((e): e is string => !!e))
+  const noTrigger = new Set(store.games.get().noTrigger)
+  return Promise.all(
+    games.map(async (g) => {
+      let icon: string | undefined
+      if (g.exe) {
+        try {
+          icon = (await app.getFileIcon(g.exe, { size: 'large' })).toDataURL()
+        } catch {
+          /* no icon */
+        }
+      }
+      const st = g.exe ? states[g.exe] : undefined
+      return {
+        ...g,
+        icon,
+        tweaks: {
+          highPriority: !!st?.highPriority,
+          disableFso: !!st?.disableFso,
+          highPerfGpu: !!st?.highPerfGpu,
+          gameModeTrigger: !noTrigger.has(g.id)
+        }
+      }
+    })
+  )
+}
+
+/* ---------------- Game Mode ---------------- */
+
+const gameMode = new GameMode(
+  () => store.gameMode.get(),
+  {
+    exePaths: () => {
+      const no = new Set(store.games.get().noTrigger)
+      return new Set(allGames().filter((g) => g.exe && !no.has(g.id)).map((g) => g.exe!.toLowerCase()))
+    },
+    installDirs: () => {
+      const no = new Set(store.games.get().noTrigger)
+      return allGames()
+        .filter((g) => !no.has(g.id) && g.installDir.length > 6)
+        .map((g) => g.installDir.toLowerCase().replace(/\\+$/, ''))
+    },
+    nameFor: (path) => allGames().find((g) => g.exe?.toLowerCase() === path || path.startsWith(g.installDir.toLowerCase() + '\\'))?.name,
+    disabled: () => {
+      const no = new Set(store.games.get().noTrigger)
+      return new Set(allGames().filter((g) => no.has(g.id) && g.exe).map((g) => g.exe!.toLowerCase()))
+    }
+  },
+  (s) => store.session.set({ session: s }),
+  (game) => {
+    for (const g of store.boosts.get().groups.filter((x) => x.schedule === 'gameStart')) void runGroup(g.id, true)
+    if (store.gameMode.get().notify) notify('Game Mode on', game ? `Tuned for ${game.name}` : 'Started manually')
+  }
+)
+gameMode.on('status', (s) => {
+  emit('gamemode', s)
+  updateTray()
+})
+gameMode.on('activated', (g) => log('gamemode', g ? `Game Mode started for ${g.name}` : 'Game Mode started manually'))
+gameMode.on('deactivated', (g) => {
+  log('gamemode', g ? `Game Mode ended after ${g.name} closed` : 'Game Mode ended')
+  if (store.gameMode.get().notify) notify('Game Mode off', 'Background apps and settings are back to normal')
+})
+
+/* ---------------- Boost-Ups ---------------- */
+
+async function runGroup(id: string, silent = false): Promise<BoostRun> {
+  const g = store.boosts.get().groups.find((x) => x.id === id)
+  if (!g) throw new Error('Unknown Boost-Up')
+  const results = []
+  for (const t of g.tasks) {
+    const task = BOOST_MAP.get(t)
+    if (task) results.push(await task.run())
+  }
+  const run: BoostRun = { groupId: id, at: Date.now(), results }
+  store.boosts.update((b) => {
+    const gg = b.groups.find((x) => x.id === id)
+    if (gg) gg.lastRun = run.at
+    b.history.unshift(run)
+    b.history.splice(100)
+  })
+  const freed = results.reduce((s, r) => s + (r.freedBytes ?? 0), 0)
+  const failed = results.filter((r) => !r.ok).length
+  log('boost', `${g.title}: ${results.length - failed}/${results.length} tasks${freed ? `, freed ${fmtBytes(freed)}` : ''}`, failed === 0)
+  if (!silent) emit('boost', run)
+  return run
+}
+
+function fmtBytes(n: number): string {
+  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`
+  if (n >= 1024 ** 2) return `${Math.round(n / 1024 ** 2)} MB`
+  return `${Math.round(n / 1024)} KB`
+}
+
+function scheduleBoosts(): void {
+  setTimeout(() => {
+    for (const g of store.boosts.get().groups.filter((x) => x.schedule === 'startup')) void runGroup(g.id, true)
+  }, 30_000)
+  setInterval(() => {
+    const now = Date.now()
+    for (const g of store.boosts.get().groups) {
+      const every = SCHEDULE_MS[g.schedule]
+      if (every && now - (g.lastRun ?? 0) >= every && !gameMode.isActive()) void runGroup(g.id, true)
+    }
+  }, 60_000)
+}
+
+/* ---------------- Realtime: timer + standby cleaner ---------------- */
+
+function applyRealtime(): void {
+  const s = store.settings.get()
+  setKeepTimer(s.holdTimerResolution)
+  if (s.holdTimerResolution) native.holdTimerResolution(true)
+  else if (!gameMode.isActive()) native.holdTimerResolution(false)
+}
+
+let lastPurge = 0
+setInterval(() => {
+  const s = store.settings.get()
+  if (!s.standbyCleaner || Date.now() - lastPurge < 15_000) return
+  const m = native.memoryLists()
+  if (!m) return
+  if (m.standbyBytes > s.standbyThresholdMb * 1024 ** 2 && m.freeBytes < s.freeMemoryThresholdMb * 1024 ** 2) {
+    if (native.purgeStandbyList()) {
+      lastPurge = Date.now()
+      log('boost', `Standby cleaner freed ${fmtBytes(m.standbyBytes)}`)
+    }
+  }
+}, 5_000)
+
+/* ---------------- API ---------------- */
+
+const api: TachyonApi = {
+  systemInfo: () => getSystemInfo(),
+  liveStats: async () => liveStats(),
+
+  tweaks: async (refresh) => (refresh || !Object.keys(statusCache).length ? refreshStatus() : tweakViews()),
+  apply: (ids) => runTweaks(ids, 'apply'),
+  revert: (ids) => runTweaks(ids, 'revert'),
+  revertAll: () => runTweaks(Object.keys(store.backups.get()), 'revert'),
+  restorePoint: async () => {
+    try {
+      await createRestorePoint('Tachyon manual restore point')
+      log('system', 'Created a restore point')
+      return { ok: true }
+    } catch (e) {
+      log('system', `Restore point failed: ${(e as Error).message}`, false)
+      return { ok: false, error: (e as Error).message }
+    }
+  },
+
+  gameMode: async () => ({ settings: store.gameMode.get(), status: gameMode.status() }),
+  setGameMode: async (patch) => {
+    const next = store.gameMode.update((g) => Object.assign(g, patch))
+    updateTray()
+    return next
+  },
+  startGameMode: async () => {
+    if (!gameMode.isActive()) await gameMode.activate(gameMode.detect(), !gameMode.detect())
+    return gameMode.status()
+  },
+  stopGameMode: async () => {
+    await gameMode.deactivate()
+    return gameMode.status()
+  },
+  runningApps: async () => {
+    const windowed = native.windowedPids()
+    const mySession = native.sessionOf(process.pid)
+    const seen = new Map<string, RunningProcess>()
+    for (const p of native.listProcesses()) {
+      const exe = p.exe.toLowerCase()
+      if (!exe.endsWith('.exe') || native.sessionOf(p.pid) !== mySession) continue
+      const prev = seen.get(exe)
+      if (prev) {
+        if (windowed.has(p.pid)) prev.windowed = true
+        continue
+      }
+      const path = native.processPath(p.pid)
+      if (path && /^c:\\windows\\/i.test(path)) continue
+      seen.set(exe, { exe, pid: p.pid, path, windowed: windowed.has(p.pid) })
+    }
+    return [...seen.values()].sort((a, b) => Number(b.windowed) - Number(a.windowed) || a.exe.localeCompare(b.exe))
+  },
+  pickExe: async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Choose an app', filters: [{ name: 'Programs', extensions: ['exe'] }], properties: ['openFile'] })
+    return r.canceled ? null : r.filePaths[0]
+  },
+
+  games: async (refresh) => {
+    await loadGames(!!refresh)
+    return gameViews()
+  },
+  setGameTweak: async (id, key, on) => {
+    const g = allGames().find((x) => x.id === id)
+    if (!g) throw new Error('Game not found')
+    if (key === 'gameModeTrigger') {
+      store.games.update((s) => {
+        s.noTrigger = s.noTrigger.filter((x) => x !== id)
+        if (!on) s.noTrigger.push(id)
+      })
+    } else {
+      if (!g.exe) throw new Error('Tachyon could not find this game’s executable. Add it as a custom game instead.')
+      await setGameTweak(g.exe, key, on)
+      log('apply', `${on ? 'Turned on' : 'Turned off'} ${labelFor(key)} for ${g.name}`)
+    }
+    return gameViews()
+  },
+  addGame: async () => {
+    const r = await dialog.showOpenDialog(win!, { title: 'Add a game', filters: [{ name: 'Games', extensions: ['exe'] }], properties: ['openFile'] })
+    if (!r.canceled && r.filePaths[0]) {
+      const g = customGame(r.filePaths[0])
+      store.games.update((s) => {
+        if (!s.custom.some((x) => x.id === g.id)) s.custom.push(g)
+      })
+    }
+    return gameViews()
+  },
+  removeGame: async (id) => {
+    store.games.update((s) => (s.custom = s.custom.filter((x) => x.id !== id)))
+    return gameViews()
+  },
+
+  boostTasks: async () => BOOST_TASKS.map(({ id, title, description, destructive, slow }) => ({ id, title, description, destructive, slow })),
+  boostGroups: async () => store.boosts.get().groups,
+  saveBoostGroup: async (g) => {
+    store.boosts.update((b) => {
+      const clean: BoostGroup = { ...g, id: g.id || randomUUID(), tasks: g.tasks.filter((t) => BOOST_MAP.has(t)), title: g.title.slice(0, 40) || 'Untitled' }
+      const i = b.groups.findIndex((x) => x.id === clean.id)
+      if (i >= 0) b.groups[i] = { ...b.groups[i], ...clean, builtin: b.groups[i].builtin }
+      else b.groups.push(clean)
+    })
+    return store.boosts.get().groups
+  },
+  deleteBoostGroup: async (id) => {
+    store.boosts.update((b) => (b.groups = b.groups.filter((x) => x.id !== id)))
+    return store.boosts.get().groups
+  },
+  runBoostGroup: (id) => runGroup(id),
+  runBoostTask: async (id) => {
+    const t = BOOST_MAP.get(id)
+    if (!t) throw new Error('Unknown task')
+    const result = await t.run()
+    const run: BoostRun = { groupId: `task:${id}`, at: Date.now(), results: [result] }
+    store.boosts.update((b) => {
+      b.history.unshift(run)
+      b.history.splice(100)
+    })
+    log('boost', `${t.title}${result.freedBytes ? `: freed ${fmtBytes(result.freedBytes)}` : result.message ? `: ${result.message}` : ''}`, result.ok)
+    return run
+  },
+  boostHistory: async () => store.boosts.get().history,
+
+  startupItems: () => listStartup(),
+  setStartupItem: async (id, enabled) => {
+    await setStartup(id, enabled)
+    log('apply', `${enabled ? 'Enabled' : 'Disabled'} startup app ${id.split('|').slice(1).join('|')}`)
+    return listStartup()
+  },
+
+  settings: async () => store.settings.get(),
+  setSettings: async (patch) => {
+    const prev = store.settings.get()
+    if (patch.launchAtStartup !== undefined && patch.launchAtStartup !== prev.launchAtStartup) {
+      await setLaunchAtStartup(patch.launchAtStartup, process.execPath)
+    }
+    const next = store.settings.update((s) => Object.assign(s, patch))
+    if (patch.autoUpdate !== undefined) updater.setAutoDownload(patch.autoUpdate)
+    applyRealtime()
+    return next
+  },
+
+  profiles: async () => store.profiles.get(),
+  saveProfile: async (name, includeGameMode) => {
+    const gm = store.gameMode.get()
+    const p: Profile = {
+      id: randomUUID(),
+      name: name.trim().slice(0, 60) || 'My setup',
+      createdAt: Date.now(),
+      tweaks: Object.entries(statusCache)
+        .filter(([, s]) => s === 'applied')
+        .map(([id]) => id),
+      gameMode: includeGameMode ? { profile: gm.profile, custom: gm.custom, pauseList: gm.pauseList, exclusions: gm.exclusions } : undefined
+    }
+    store.profiles.update((l) => l.unshift(p))
+    log('profile', `Saved profile ${p.name}`)
+    return store.profiles.get()
+  },
+  deleteProfile: async (id) => {
+    store.profiles.update((l) => {
+      const i = l.findIndex((p) => p.id === id)
+      if (i >= 0) l.splice(i, 1)
+    })
+    return store.profiles.get()
+  },
+  shareCode: async (profileId) => {
+    if (profileId) {
+      const p = store.profiles.get().find((x) => x.id === profileId)
+      if (!p) throw new Error('Profile not found')
+      return encodeShare({ v: 1, name: p.name, tweaks: p.tweaks, gameMode: p.gameMode })
+    }
+    const gm = store.gameMode.get()
+    return encodeShare({
+      v: 1,
+      name: 'My Tachyon setup',
+      tweaks: Object.entries(statusCache)
+        .filter(([, s]) => s === 'applied')
+        .map(([id]) => id),
+      gameMode: { profile: gm.profile, custom: gm.custom, pauseList: gm.pauseList, exclusions: gm.exclusions }
+    })
+  },
+  readShareCode: async (code) => decodeShare(code, new Set(TWEAKS.map((t) => t.id))),
+  applyProfile: async (payload, opts) => {
+    const want = new Set(payload.tweaks)
+    const toApply = payload.tweaks.filter((id) => statusCache[id] !== 'applied' && statusCache[id] !== 'unsupported')
+    const toRevert = opts.revertOthers ? Object.keys(store.backups.get()).filter((id) => !want.has(id)) : []
+    const results = [...(await runTweaks(toRevert, 'revert')), ...(await runTweaks(toApply, 'apply'))]
+    if (opts.includeGameMode && payload.gameMode) {
+      store.gameMode.update((g) => Object.assign(g, payload.gameMode))
+      emit('gamemode', gameMode.status())
+    }
+    log('profile', `Applied setup ${payload.name}`)
+    return results
+  },
+
+  activity: async () => store.activity.get(),
+
+  updateState: async () => updater.getState(),
+  checkForUpdates: () => updater.check(),
+  installUpdate: async () => {
+    quitting = true
+    updater.install()
+  },
+
+  copy: async (text) => clipboard.writeText(text),
+  paste: async () => clipboard.readText(),
+  openExternal: async (url) => {
+    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url)) await shell.openExternal(url)
+  },
+  windowControl: async (action) => {
+    if (!win) return
+    if (action === 'minimize') win.minimize()
+    else if (action === 'maximize') (win.isMaximized() ? win.unmaximize() : win.maximize())
+    else win.close()
+  },
+  restartPc: async () => {
+    await ps.run(`Start-Process -FilePath 'shutdown.exe' -ArgumentList '/r','/t','5','/c','Restarting to finish Tachyon optimizations' -WindowStyle Hidden; return $true`)
+  }
+}
+
+function labelFor(k: string): string {
+  return { highPriority: 'high CPU priority', disableFso: 'fullscreen optimizations off', highPerfGpu: 'high-performance GPU' }[k] ?? k
+}
+
+for (const m of API_METHODS) {
+  ipcMain.handle(`api:${m}`, async (_e, ...args: unknown[]) => {
+    const fn = api[m] as (...a: unknown[]) => Promise<unknown>
+    return fn(...args)
+  })
+}
+
+/* ---------------- Window & tray ---------------- */
+
+function createWindow(show: boolean): void {
+  win = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 1080,
+    minHeight: 700,
+    show: false,
+    frame: false,
+    backgroundColor: '#0c1430',
+    title: 'Tachyon',
+    icon: iconPath() || undefined,
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false
+    }
+  })
+  win.once('ready-to-show', () => {
+    if (show) win?.show()
+  })
+  win.on('close', (e) => {
+    if (!quitting && store.settings.get().closeToTray) {
+      e.preventDefault()
+      win?.hide()
+    }
+  })
+  win.on('maximize', () => emit('navigate', { maximized: true }))
+  win.on('unmaximize', () => emit('navigate', { maximized: false }))
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    void api.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e) => e.preventDefault())
+  if (!app.isPackaged && process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+function showWindow(page?: string): void {
+  if (!win) createWindow(true)
+  win!.show()
+  win!.focus()
+  if (page) emit('navigate', { page })
+}
+
+function updateTray(): void {
+  if (!tray) return
+  const gm = store.gameMode.get()
+  const active = gameMode.isActive()
+  tray.setToolTip(active ? `Tachyon · Game Mode on` : 'Tachyon')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open Tachyon', click: () => showWindow() },
+      { type: 'separator' },
+      {
+        label: 'Game Mode starts with games',
+        type: 'checkbox',
+        checked: gm.enabled,
+        click: (i) => void api.setGameMode({ enabled: i.checked }).then(() => emit('gamemode', gameMode.status()))
+      },
+      active
+        ? { label: 'Stop Game Mode now', click: () => void api.stopGameMode() }
+        : { label: 'Start Game Mode now', click: () => void api.startGameMode() },
+      { label: 'Run Quick boost', click: () => void runGroup('quick') },
+      { type: 'separator' },
+      {
+        label: 'Quit',
+        click: () => {
+          quitting = true
+          app.quit()
+        }
+      }
+    ])
+  )
+}
+
+function createTray(): void {
+  const icon = iconPath()
+  tray = new Tray(icon ? nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }) : nativeImage.createEmpty())
+  tray.on('click', () => showWindow())
+  updateTray()
+}
+
+/* ---------------- Lifecycle ---------------- */
+
+app.on('second-instance', () => showWindow())
+
+app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null)
+  // A previous run may have ended mid-game (crash, power loss). Put everything back.
+  const stale = store.session.get().session
+  if (stale) {
+    await restoreSession(stale).catch(() => undefined)
+    store.session.set({ session: null })
+    log('gamemode', 'Restored apps and settings left over from an interrupted Game Mode session')
+  }
+  const s = store.settings.get()
+  createWindow(!hidden && !s.startMinimized)
+  createTray()
+  applyRealtime()
+  gameMode.start()
+  scheduleBoosts()
+  updater.initUpdater((u) => emit('update', u), s.autoUpdate)
+  setInterval(() => {
+    if (win?.isVisible()) emit('stats', liveStats())
+  }, 2000)
+  void refreshStatus().catch(() => undefined)
+  void loadGames(false).catch(() => undefined)
+})
+
+app.on('before-quit', (e) => {
+  quitting = true
+  if (gameMode.isActive()) {
+    e.preventDefault()
+    void gameMode.deactivate().finally(() => app.quit())
+    return
+  }
+  native.holdTimerResolution(false)
+  updater.stopUpdater()
+  ps.dispose()
+})
+
+app.on('window-all-closed', () => {
+  if (quitting) app.quit()
+})
