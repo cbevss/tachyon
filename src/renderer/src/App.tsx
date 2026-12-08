@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Copy, Gamepad2, Gauge, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, X, Zap } from 'lucide-react'
+import { Copy, Eraser, Gamepad2, Gauge, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, Wifi, X, Zap } from 'lucide-react'
 import { api } from './bridge'
 import { AppProvider, useApp, type PageId } from './state'
 import { Button, ConfirmHost, Toasts } from './ui'
@@ -7,6 +7,8 @@ import iconUrl from './assets/icon.svg'
 import { Ambient } from './components/Motion'
 import { Overview } from './pages/Overview'
 import { Optimize } from './pages/Optimize'
+import { NetworkPage } from './pages/Network'
+import { Debloat } from './pages/Debloat'
 import { GameModePage } from './pages/GameMode'
 import { Games } from './pages/Games'
 import { Boosts } from './pages/Boosts'
@@ -17,6 +19,8 @@ import { SettingsPage } from './pages/Settings'
 const NAV: { id: PageId; title: string; icon: typeof Gauge }[] = [
   { id: 'overview', title: 'Overview', icon: Gauge },
   { id: 'optimize', title: 'Optimize', icon: SlidersHorizontal },
+  { id: 'network', title: 'Network', icon: Wifi },
+  { id: 'debloat', title: 'Debloat', icon: Eraser },
   { id: 'gamemode', title: 'Game Mode', icon: Gamepad2 },
   { id: 'games', title: 'Games', icon: Library },
   { id: 'boosts', title: 'Boost-Ups', icon: Zap },
@@ -92,6 +96,8 @@ function Shell(): React.JSX.Element {
         <div className="page" key={page}>
           {page === 'overview' && <Overview />}
           {page === 'optimize' && <Optimize />}
+          {page === 'network' && <NetworkPage />}
+          {page === 'debloat' && <Debloat />}
           {page === 'gamemode' && <GameModePage />}
           {page === 'games' && <Games />}
           {page === 'boosts' && <Boosts />}

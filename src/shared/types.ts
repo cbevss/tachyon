@@ -11,6 +11,7 @@ export type CategoryId =
   | 'privacy'
   | 'visuals'
   | 'updates'
+  | 'debloat'
 
 export interface CategoryInfo {
   id: CategoryId
@@ -118,6 +119,8 @@ export interface GameTweakState {
   highPriority: boolean
   disableFso: boolean
   highPerfGpu: boolean
+  /** Windows marks the game's packets as Expedited Forwarding (DSCP 46). */
+  netPriority: boolean
   gameModeTrigger: boolean
 }
 
@@ -243,4 +246,108 @@ export interface RunningProcess {
   pid: number
   path?: string
   windowed: boolean
+}
+
+/* ---------------- Network ---------------- */
+
+export interface NetRegion {
+  id: string
+  title: string
+  /** Game regions this endpoint is a stand-in for. */
+  area: string
+  host: string
+}
+
+/** Round-trip times in ms; null marks a probe that got no answer. */
+export type PingSamples = (number | null)[]
+
+export interface PingStats {
+  sent: number
+  received: number
+  /** Percent of probes with no answer. */
+  loss: number
+  min?: number
+  avg?: number
+  max?: number
+  /** Mean change between consecutive answers, in ms. */
+  jitter?: number
+}
+
+export interface RegionResult extends PingStats {
+  id: string
+}
+
+export interface TraceHop {
+  hop: number
+  address?: string
+  /** Round-trip times of the probes that came back, in ms. */
+  times: number[]
+  private: boolean
+}
+
+export interface TraceResult {
+  target: string
+  address: string
+  reached: boolean
+  hops: TraceHop[]
+}
+
+export interface DnsProvider {
+  id: string
+  title: string
+  servers: string[]
+}
+
+export interface DnsResult {
+  id: string
+  title: string
+  servers: string[]
+  /** Median lookup time in ms. */
+  median?: number
+  failed: number
+  total: number
+  current?: boolean
+}
+
+export interface NetworkState {
+  /** DNS provider Tachyon switched to, when it has. */
+  dnsProvider?: string
+}
+
+export interface MonitorSample {
+  target: string
+  at: number
+  ms: number | null
+}
+
+export interface GameConnection {
+  address: string
+  port: number
+  exe: string
+}
+
+/* ---------------- Debloat ---------------- */
+
+export interface BloatApp {
+  id: string
+  title: string
+  description: string
+  /** Picked by default when choosing what to remove. */
+  recommended: boolean
+  /** Shown before removal when the app does something people may rely on. */
+  caution?: string
+}
+
+export interface BloatView extends BloatApp {
+  installed: boolean
+  /** Tachyon removed it, so it can offer to bring it back. */
+  removedAt?: number
+}
+
+export interface BloatResult {
+  id: string
+  ok: boolean
+  error?: string
+  /** For reinstall: whether Windows still had the files, or the Store had to be opened. */
+  via?: 'local' | 'store'
 }

@@ -2076,7 +2076,7 @@ input[type='checkbox'] {
 .gt-head,
 .gt-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(4, 112px) 36px;
+  grid-template-columns: minmax(0, 1fr) repeat(5, 104px) 36px;
   gap: 8px;
   align-items: center;
 }
@@ -2280,4 +2280,215 @@ input[type='checkbox'] {
   .streaks {
     display: none;
   }
+}
+
+/* ---------------- Network ---------------- */
+
+.net-regions .row,
+.network .rows .row {
+  gap: 16px;
+}
+
+.network .row-text {
+  flex: 1;
+}
+
+.net-bar {
+  flex: none;
+  width: 160px;
+  height: 6px;
+  border-radius: 6px;
+  background: rgb(255 255 255 / 0.05);
+  overflow: hidden;
+}
+
+.net-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--spectrum);
+  transition: width 0.8s var(--ease);
+}
+
+.net-bar i.fair {
+  background: linear-gradient(90deg, var(--blue), var(--flare));
+}
+
+.net-bar i.poor {
+  background: linear-gradient(90deg, var(--flare), var(--danger));
+}
+
+.net-num {
+  flex: none;
+  width: 84px;
+  text-align: right;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.net-sub {
+  flex: none;
+  width: 110px;
+  color: var(--faint);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tag.grade {
+  flex: none;
+  min-width: 70px;
+  text-align: center;
+}
+
+.tag.grade.great {
+  color: var(--ok);
+  border-color: rgb(94 230 176 / 0.38);
+  background: rgb(94 230 176 / 0.08);
+}
+
+.tag.grade.good {
+  color: var(--ion);
+  border-color: rgb(62 224 255 / 0.38);
+  background: rgb(62 224 255 / 0.07);
+}
+
+.tag.grade.fair {
+  color: var(--flare);
+  border-color: rgb(255 181 71 / 0.38);
+  background: rgb(255 181 71 / 0.09);
+}
+
+.tag.grade.poor {
+  color: var(--danger);
+  border-color: rgb(255 107 129 / 0.4);
+  background: rgb(255 107 129 / 0.08);
+}
+
+.search.grow {
+  flex: 1;
+}
+
+.live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ion);
+  font-size: 13px;
+}
+
+.live-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ion);
+  box-shadow: 0 0 10px var(--ion);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.net-live {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.net-live .r-value {
+  font-size: 22px;
+}
+
+.net-graph {
+  height: 90px;
+  margin: 14px 0 8px;
+}
+
+.net-graph .spark {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+
+.net-findings {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.net-findings p {
+  margin: 0;
+}
+
+.net-findings p.warn {
+  color: var(--flare);
+}
+
+.hops {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.hops li {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 170px 80px;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--edge);
+  font-variant-numeric: tabular-nums;
+}
+
+.hops li:first-child {
+  border-top-color: transparent;
+}
+
+.hops li.jump {
+  color: var(--flare);
+}
+
+.hop-n,
+.hop-tag {
+  color: var(--faint);
+}
+
+.hop-addr {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.hop-ms {
+  text-align: right;
+}
+
+/* ---------------- Debloat ---------------- */
+
+.bloat .row {
+  justify-content: flex-start;
+}
+
+.bloat-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  cursor: pointer;
+}
+
+.bloat-pick input {
+  margin-top: 3px;
+  flex: none;
+}
+
+.bloat-pick .row-title,
+.bloat-pick .row-help {
+  display: flex;
+}
+
+.warn-text {
+  color: var(--flare);
 }

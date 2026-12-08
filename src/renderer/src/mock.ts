@@ -17,6 +17,7 @@ import type {
   UpdateState
 } from '@shared/types'
 import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, PRESETS } from '@shared/catalog-meta'
+import type { BloatView, NetRegion, NetworkState, RegionResult } from '@shared/types'
 import meta from './mock-tweaks.json'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -41,12 +42,12 @@ export function createMockBridge(): Bridge {
     { at: Date.now() - 26 * 3_600_000, kind: 'system', text: 'Created a restore point', ok: true }
   ]
   const games: GameView[] = [
-    { id: 'cs2', name: 'Counter-Strike 2', launcher: 'steam', installDir: 'D:\\Steam\\steamapps\\common\\Counter-Strike Global Offensive', exe: 'D:\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe', tweaks: { highPriority: true, disableFso: true, highPerfGpu: true, gameModeTrigger: true } },
-    { id: 'val', name: 'VALORANT', launcher: 'riot', installDir: 'C:\\Riot Games\\VALORANT', exe: 'C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: true, gameModeTrigger: true } },
-    { id: 'fn', name: 'Fortnite', launcher: 'epic', installDir: 'C:\\Program Files\\Epic Games\\Fortnite', exe: 'C:\\Program Files\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: false, gameModeTrigger: true } },
-    { id: 'ow', name: 'Overwatch', launcher: 'battlenet', installDir: 'C:\\Program Files (x86)\\Overwatch', exe: 'C:\\Program Files (x86)\\Overwatch\\_retail_\\Overwatch.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: false, gameModeTrigger: false } },
-    { id: 'er', name: 'ELDEN RING', launcher: 'steam', installDir: 'D:\\Steam\\steamapps\\common\\ELDEN RING', tweaks: { highPriority: false, disableFso: false, highPerfGpu: false, gameModeTrigger: true } },
-    { id: 'mc', name: 'Minecraft', launcher: 'custom', installDir: 'C:\\XboxGames\\Minecraft Launcher', exe: 'C:\\XboxGames\\Minecraft Launcher\\Content\\Minecraft.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: true, gameModeTrigger: true } }
+    { id: 'cs2', name: 'Counter-Strike 2', launcher: 'steam', installDir: 'D:\\Steam\\steamapps\\common\\Counter-Strike Global Offensive', exe: 'D:\\Steam\\steamapps\\common\\Counter-Strike Global Offensive\\game\\bin\\win64\\cs2.exe', tweaks: { highPriority: true, disableFso: true, highPerfGpu: true, netPriority: true, gameModeTrigger: true } },
+    { id: 'val', name: 'VALORANT', launcher: 'riot', installDir: 'C:\\Riot Games\\VALORANT', exe: 'C:\\Riot Games\\VALORANT\\live\\ShooterGame\\Binaries\\Win64\\VALORANT-Win64-Shipping.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: true, netPriority: false, gameModeTrigger: true } },
+    { id: 'fn', name: 'Fortnite', launcher: 'epic', installDir: 'C:\\Program Files\\Epic Games\\Fortnite', exe: 'C:\\Program Files\\Epic Games\\Fortnite\\FortniteGame\\Binaries\\Win64\\FortniteClient-Win64-Shipping.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: false, netPriority: false, gameModeTrigger: true } },
+    { id: 'ow', name: 'Overwatch', launcher: 'battlenet', installDir: 'C:\\Program Files (x86)\\Overwatch', exe: 'C:\\Program Files (x86)\\Overwatch\\_retail_\\Overwatch.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: false, netPriority: false, gameModeTrigger: false } },
+    { id: 'er', name: 'ELDEN RING', launcher: 'steam', installDir: 'D:\\Steam\\steamapps\\common\\ELDEN RING', tweaks: { highPriority: false, disableFso: false, highPerfGpu: false, netPriority: false, gameModeTrigger: true } },
+    { id: 'mc', name: 'Minecraft', launcher: 'custom', installDir: 'C:\\XboxGames\\Minecraft Launcher', exe: 'C:\\XboxGames\\Minecraft Launcher\\Content\\Minecraft.exe', tweaks: { highPriority: false, disableFso: false, highPerfGpu: true, netPriority: false, gameModeTrigger: true } }
   ]
   let groups: BoostGroup[] = [
     { id: 'quick', title: 'Quick boost', tasks: ['ram.standby', 'net.flush', 'clean.temp'], schedule: 'manual', builtin: true, lastRun: Date.now() - 3 * 3_600_000 },
@@ -71,6 +72,36 @@ export function createMockBridge(): Bridge {
     { id: 'p1', name: 'Tournament night', createdAt: Date.now() - 5 * 86_400_000, tweaks: PRESETS[1].tweaks, gameMode: { profile: 'performance', custom: gm.custom, pauseList: gm.pauseList, exclusions: gm.exclusions } }
   ]
   const update: UpdateState = { status: 'none', current: '1.0.0' }
+
+  const regions: NetRegion[] = [
+    ['us-east', 'US East', 'Virginia', 92],
+    ['us-central', 'US Central', 'Ohio', 101],
+    ['us-west', 'US West', 'Oregon', 148],
+    ['eu-west', 'EU West', 'Ireland', 24],
+    ['uk', 'United Kingdom', 'London', 14],
+    ['eu-fr', 'EU France', 'Paris', 19],
+    ['eu-central', 'EU Central', 'Frankfurt', 21],
+    ['eu-north', 'EU North', 'Stockholm', 38],
+    ['me', 'Middle East', 'Bahrain', 112],
+    ['sg', 'Southeast Asia', 'Singapore', 171],
+    ['jp', 'Japan', 'Tokyo', 228],
+    ['au', 'Oceania', 'Sydney', 0]
+  ].map(([id, title, area]) => ({ id: id as string, title: title as string, area: area as string, host: `dynamodb.${id}.example` }))
+  const regionPing: Record<string, number> = { 'us-east': 92, 'us-central': 101, 'us-west': 148, 'eu-west': 24, uk: 14, 'eu-fr': 19, 'eu-central': 21, 'eu-north': 38, me: 112, sg: 171, jp: 228, au: 0 }
+  let netState: NetworkState = {}
+  let monitor: ReturnType<typeof setInterval> | null = null
+  const bloat: BloatView[] = [
+    { id: 'news', title: 'Microsoft News', description: 'News feed app that refreshes headlines in the background.', recommended: true, installed: true },
+    { id: 'weather', title: 'Weather', description: 'MSN Weather, with its own live tile and background refresh.', recommended: true, installed: true },
+    { id: 'solitaire', title: 'Solitaire & Casual Games', description: 'Card games with ads and an optional subscription.', recommended: true, installed: true },
+    { id: 'clipchamp', title: 'Clipchamp', description: 'Web-based video editor that pushes a paid plan.', recommended: true, installed: true },
+    { id: 'promoted', title: 'Promoted third-party apps', description: 'Games and apps Windows installs as "suggestions": Candy Crush, Disney+, TikTok and similar.', recommended: true, installed: true },
+    { id: 'teamspersonal', title: 'Teams (personal) and Chat', description: 'The consumer Teams that Windows 11 pins to the taskbar and starts at sign-in.', recommended: true, installed: true },
+    { id: 'phonelink', title: 'Phone Link', description: 'Connects an Android phone or iPhone and runs in the background to do it.', recommended: false, caution: 'Texts, calls and photos from your phone stop showing on the PC.', installed: true },
+    { id: 'xboxapp', title: 'Xbox app', description: 'Storefront for PC Game Pass and Microsoft Store games.', recommended: false, caution: 'Needed to install and play PC Game Pass and many Microsoft Store games.', installed: true },
+    { id: 'cortana', title: 'Cortana', description: 'The retired voice assistant.', recommended: true, installed: false, removedAt: Date.now() - 2 * 86_400_000 },
+    { id: 'maps', title: 'Maps', description: 'Offline maps app.', recommended: true, installed: false }
+  ]
 
   const api: TachyonApi = {
     systemInfo: async () => ({
@@ -220,6 +251,77 @@ export function createMockBridge(): Bridge {
       p.tweaks.forEach((t) => applied.add(t))
       emit('tweaks', views())
       return p.tweaks.map((id) => ({ id, ok: true, state: 'applied' as const }))
+    },
+    netRegions: async () => regions,
+    scanRegions: async () => {
+      await wait(1600)
+      return regions
+        .map((r): RegionResult => {
+          const base = regionPing[r.id]
+          return base
+            ? { id: r.id, sent: 5, received: 5, loss: 0, min: base - 1, avg: base + Math.random() * 3, max: base + 6, jitter: 0.5 + Math.random() * (base / 20) }
+            : { id: r.id, sent: 5, received: 0, loss: 100 }
+        })
+        .sort((a, b) => (a.avg ?? Infinity) - (b.avg ?? Infinity))
+    },
+    startMonitor: async (target) => {
+      if (monitor) clearInterval(monitor)
+      monitor = setInterval(() => emit('netmon', { target, at: Date.now(), ms: Math.random() < 0.02 ? null : 14 + Math.random() * 4 + (Math.random() < 0.08 ? 30 : 0) }), 1000)
+    },
+    stopMonitor: async () => {
+      if (monitor) clearInterval(monitor)
+      monitor = null
+    },
+    traceRoute: async (target) => {
+      await wait(2200)
+      return {
+        target,
+        address: '52.94.28.10',
+        reached: false,
+        hops: [
+          { hop: 1, address: '192.168.1.1', times: [6.8, 9.1, 7.4], private: true },
+          { hop: 2, address: '100.72.0.1', times: [9.6, 10.2], private: true },
+          { hop: 3, address: '62.30.16.1', times: [10.4, 11.0, 10.9], private: false },
+          { hop: 4, times: [], private: false },
+          { hop: 5, address: '195.66.224.32', times: [14.2, 14.9, 14.0], private: false },
+          { hop: 6, address: '52.95.61.17', times: [14.8, 15.1], private: false }
+        ]
+      }
+    },
+    dnsBenchmark: async () => {
+      await wait(1500)
+      return [
+        { id: 'cloudflare', title: 'Cloudflare', servers: ['1.1.1.1', '1.0.0.1'], median: 8.4, failed: 0, total: 20, current: netState.dnsProvider === 'cloudflare' },
+        { id: 'google', title: 'Google', servers: ['8.8.8.8', '8.8.4.4'], median: 11.9, failed: 0, total: 20, current: netState.dnsProvider === 'google' },
+        { id: 'quad9', title: 'Quad9', servers: ['9.9.9.9', '149.112.112.112'], median: 17.3, failed: 0, total: 20, current: netState.dnsProvider === 'quad9' },
+        { id: 'current', title: 'Your current DNS', servers: ['192.168.1.1'], median: 24.6, failed: 1, total: 20, current: !netState.dnsProvider },
+        { id: 'opendns', title: 'OpenDNS', servers: ['208.67.222.222', '208.67.220.220'], median: 31.2, failed: 0, total: 20, current: netState.dnsProvider === 'opendns' }
+      ]
+    },
+    networkState: async () => netState,
+    useDns: async (id) => {
+      await wait(600)
+      return (netState = { dnsProvider: id })
+    },
+    restoreDns: async () => {
+      await wait(500)
+      return (netState = {})
+    },
+    gameConnections: async () => (status.active ? [{ address: '155.133.248.34', port: 27017, exe: 'Counter-Strike 2' }] : []),
+    bloatApps: async (refresh) => {
+      if (refresh) await wait(800)
+      return bloat.map((b) => ({ ...b }))
+    },
+    removeBloat: async (ids) => {
+      await wait(1200)
+      for (const b of bloat) if (ids.includes(b.id)) Object.assign(b, { installed: false, removedAt: Date.now() })
+      return ids.map((id) => ({ id, ok: true }))
+    },
+    restoreBloat: async (id) => {
+      await wait(900)
+      const b = bloat.find((x) => x.id === id)
+      if (b) Object.assign(b, { installed: true, removedAt: undefined })
+      return { id, ok: true, via: 'local' as const }
     },
     activity: async () => activity,
     updateState: async () => update,

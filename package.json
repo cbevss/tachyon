@@ -1,7 +1,7 @@
 {
   "name": "tachyon",
   "productName": "Tachyon",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "description": "Free, open-source Windows game optimizer. Reversible tweaks, Game Mode with exclusions, Boost-Ups and shareable profiles.",
   "main": "./out/main/index.js",
   "author": "cbevss",
@@ -17,7 +17,7 @@
     "preview:ui": "vite --config vite.ui.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "verify": "vitest run tests/verify.test.ts",
+    "verify": "vitest run tests/verify.test.ts tests/network.test.ts",
     "icons": "node scripts/build-icons.mjs",
     "dist": "electron-vite build && electron-builder --win --publish never"
   },

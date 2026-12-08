@@ -15,6 +15,9 @@ import { TWEAKS } from '../src/main/tweaks/catalog'
 import { compileApply, compileCheck, compileRevert, TweakEngine, type Backup } from '../src/main/tweaks/engine'
 import { decodeShare, encodeShare } from '../src/main/sharecode'
 import { BOOST_SCRIPTS } from '../src/main/boosts'
+import { PS as NET_SCRIPTS } from '../src/main/network'
+import { BLOAT_APPS, REMOVE_SCRIPT, RESTORE_SCRIPT } from '../src/main/debloat'
+import { QOS_OFF, QOS_ON } from '../src/main/games'
 
 afterAll(() => ps.dispose())
 
@@ -51,6 +54,19 @@ describe('generated PowerShell', () => {
   it('parses without errors', async () => {
     const scripts: { name: string; code: string }[] = [{ name: 'prelude', code: PRELUDE }]
     for (const b of BOOST_SCRIPTS) scripts.push({ name: `boost ${b.id}`, code: b.code })
+    const match = psq(BLOAT_APPS[0].match)
+    scripts.push(
+      { name: 'network trace', code: NET_SCRIPTS.trace('example.com', 24) },
+      { name: 'network current DNS', code: NET_SCRIPTS.currentDns },
+      { name: 'network set DNS', code: NET_SCRIPTS.setDns(['1.1.1.1', '2606:4700:4700::1111']) },
+      { name: 'network restore DNS', code: NET_SCRIPTS.restoreDns({ items: [{ index: 3, v4: '1.1.1.1', v6: '' }] }) },
+      { name: 'network restore DNS (no backup)', code: NET_SCRIPTS.restoreDns(undefined) },
+      { name: 'network connections', code: NET_SCRIPTS.connections(1234) },
+      { name: 'debloat remove', code: `$Match = ${match}; $Everyone = $true\n${REMOVE_SCRIPT}` },
+      { name: 'debloat restore', code: `$Match = ${match}\n${RESTORE_SCRIPT}` },
+      { name: 'game network priority on', code: `$Exe = 'C:\\Games\\game.exe'\n${QOS_ON}` },
+      { name: 'game network priority off', code: `$Exe = 'C:\\Games\\game.exe'\n${QOS_OFF}` }
+    )
     for (const t of TWEAKS.filter((x) => !x.native)) {
       scripts.push({ name: `${t.id} check`, code: compileCheck(t) })
       scripts.push({ name: `${t.id} apply`, code: compileApply(t) })

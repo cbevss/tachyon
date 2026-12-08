@@ -154,6 +154,30 @@ function Test-AdapterMaySleep($adapter) {
   return -not ($null -ne $v -and ([uint32]$v -band 0x10))
 }
 
+# Scheduled tasks behind background compatibility scans, CEIP uploads and other housekeeping
+# that wakes up on its own and keeps a core or the disk busy. Missing tasks are skipped.
+function Get-TachyonTasks {
+  $list = @(
+    @('\Microsoft\Windows\Application Experience\', 'Microsoft Compatibility Appraiser'),
+    @('\Microsoft\Windows\Application Experience\', 'Microsoft Compatibility Appraiser Exp'),
+    @('\Microsoft\Windows\Application Experience\', 'ProgramDataUpdater'),
+    @('\Microsoft\Windows\Application Experience\', 'MareBackup'),
+    @('\Microsoft\Windows\Customer Experience Improvement Program\', 'Consolidator'),
+    @('\Microsoft\Windows\Customer Experience Improvement Program\', 'UsbCeip'),
+    @('\Microsoft\Windows\Autochk\', 'Proxy'),
+    @('\Microsoft\Windows\DiskDiagnostic\', 'Microsoft-Windows-DiskDiagnosticDataCollector'),
+    @('\Microsoft\Windows\Feedback\Siuf\', 'DmClient'),
+    @('\Microsoft\Windows\Feedback\Siuf\', 'DmClientOnScenarioDownload'),
+    @('\Microsoft\Windows\Maps\', 'MapsUpdateTask'),
+    @('\Microsoft\Windows\Maps\', 'MapsToastTask'),
+    @('\Microsoft\Windows\Windows Error Reporting\', 'QueueReporting')
+  )
+  foreach ($i in $list) {
+    $t = Get-ScheduledTask -TaskPath $i[0] -TaskName $i[1] -ErrorAction SilentlyContinue
+    if ($t) { $t }
+  }
+}
+
 function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }

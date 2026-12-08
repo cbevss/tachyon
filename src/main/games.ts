@@ -307,10 +307,43 @@ const IFEO = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File 
 const LAYERS = 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers'
 const GPU_PREFS = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
 const FSO_FLAG = 'DISABLEDXMAXIMIZEDWINDOWEDMODE'
+const QOS_PREFIX = 'Tachyon '
+const QOS_KEY = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\QoS'
+const MARKER = 'HKLM\\SOFTWARE\\Tachyon'
+
+/**
+ * Policy-based QoS: Windows tags every packet the game sends with DSCP 46 (Expedited Forwarding),
+ * the class routers and Wi-Fi access points (WMM "voice") send first when the link is busy. On a PC
+ * that is not joined to a domain Windows only honours these policies with "Do not use NLA" set,
+ * which Tachyon sets with the first policy and removes with the last if it was the one to set it.
+ */
+export const QOS_ON = String.raw`
+  $name = [IO.Path]::GetFileName($Exe)
+  $policy = '${QOS_PREFIX}' + $name
+  Get-NetQosPolicy -Name $policy -ErrorAction SilentlyContinue | Remove-NetQosPolicy -Confirm:$false -ErrorAction SilentlyContinue
+  New-NetQosPolicy -Name $policy -AppPathNameMatchCondition $name -IPProtocolMatchCondition Both -NetworkProfile All -DSCPAction 46 -Confirm:$false -ErrorAction Stop | Out-Null
+  if (-not (Test-RegEq '${QOS_KEY}' 'Do not use NLA' '1')) {
+    Write-Reg '${MARKER}' 'QosNlaWas' 'String' $(if ((Read-Reg '${QOS_KEY}' 'Do not use NLA').exists) { [string](Read-Reg '${QOS_KEY}' 'Do not use NLA').value } else { '-' })
+    Write-Reg '${QOS_KEY}' 'Do not use NLA' 'String' '1'
+  }
+  return $true`
+
+export const QOS_OFF = String.raw`
+  $name = [IO.Path]::GetFileName($Exe)
+  Get-NetQosPolicy -Name ('${QOS_PREFIX}' + $name) -ErrorAction SilentlyContinue | Remove-NetQosPolicy -Confirm:$false -ErrorAction Stop
+  $left = @(Get-NetQosPolicy -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '${QOS_PREFIX}*' })
+  $was = Read-Reg '${MARKER}' 'QosNlaWas'
+  if ($left.Count -eq 0 -and $was.exists) {
+    if ([string]$was.value -eq '-') { Remove-Reg '${QOS_KEY}' 'Do not use NLA' } else { Write-Reg '${QOS_KEY}' 'Do not use NLA' 'String' ([string]$was.value) }
+    Remove-Reg '${MARKER}' 'QosNlaWas'
+  }
+  return $true`
 
 export async function readGameTweaks(exes: string[]): Promise<Record<string, Omit<GameTweakState, 'gameModeTrigger'>>> {
   if (!exes.length) return {}
-  const r = await ps.run<Record<string, { hp: boolean; fso: boolean; gpu: boolean }>>(String.raw`
+  const r = await ps.run<Record<string, { hp: boolean; fso: boolean; gpu: boolean; qos: boolean }>>(String.raw`
+    $qos = @()
+    try { $qos = @(Get-NetQosPolicy -ErrorAction Stop | Where-Object { $_.Name -like '${QOS_PREFIX}*' } | ForEach-Object { $n = $_.AppPathNameMatchCondition; if (-not $n) { $n = $_.AppPathName }; ([string]$n).ToLowerInvariant() }) } catch {}
     $out = @{}
     foreach ($exe in ${psq(exes)}) {
       $name = [IO.Path]::GetFileName($exe)
@@ -319,20 +352,22 @@ export async function readGameTweaks(exes: string[]): Promise<Record<string, Omi
       $fso = ($l.exists -and ([string]$l.value) -match '${FSO_FLAG}')
       $g = Read-Reg '${GPU_PREFS}' $exe
       $gpu = ($g.exists -and ([string]$g.value) -match 'GpuPreference=2;')
-      $out[$exe] = @{ hp = $hp; fso = $fso; gpu = $gpu }
+      $out[$exe] = @{ hp = $hp; fso = $fso; gpu = $gpu; qos = ($qos -contains $name.ToLowerInvariant()) }
     }
     return $out`)
   const out: Record<string, Omit<GameTweakState, 'gameModeTrigger'>> = {}
   for (const exe of exes) {
     const v = r?.[exe]
-    out[exe] = { highPriority: !!v?.hp, disableFso: !!v?.fso, highPerfGpu: !!v?.gpu }
+    out[exe] = { highPriority: !!v?.hp, disableFso: !!v?.fso, highPerfGpu: !!v?.gpu, netPriority: !!v?.qos }
   }
   return out
 }
 
-export async function setGameTweak(exe: string, key: 'highPriority' | 'disableFso' | 'highPerfGpu', on: boolean): Promise<void> {
+export async function setGameTweak(exe: string, key: 'highPriority' | 'disableFso' | 'highPerfGpu' | 'netPriority', on: boolean): Promise<void> {
   const name = basename(exe)
-  if (key === 'highPriority') {
+  if (key === 'netPriority') {
+    await ps.run(`$Exe = ${psq(exe)}\n${on ? QOS_ON : QOS_OFF}`)
+  } else if (key === 'highPriority') {
     const path = psq(`${IFEO}\\${name}\\PerfOptions`)
     await ps.run(
       on

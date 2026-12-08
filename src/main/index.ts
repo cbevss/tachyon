@@ -31,6 +31,8 @@ import { listStartup, setStartup } from './startup'
 import { getSystemInfo, liveStats, setLaunchAtStartup } from './system'
 import { decodeShare, encodeShare } from './sharecode'
 import * as updater from './updater'
+import * as net from './network'
+import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl } from './debloat'
 
 const hidden = process.argv.includes('--hidden')
 
@@ -66,7 +68,9 @@ const store = {
     noTrigger: []
   }),
   activity: new JsonFile<ActivityEntry[]>(join(dataDir, 'activity.json'), []),
-  session: new JsonFile<{ session: Session | null }>(join(dataDir, 'session.json'), { session: null })
+  session: new JsonFile<{ session: Session | null }>(join(dataDir, 'session.json'), { session: null }),
+  network: new JsonFile<{ dnsBackup?: net.DnsBackup; dnsProvider?: string }>(join(dataDir, 'network.json'), {}),
+  debloat: new JsonFile<{ removed: Record<string, number> }>(join(dataDir, 'debloat.json'), { removed: {} })
 }
 
 const engine = new TweakEngine(TWEAKS, {
@@ -145,6 +149,8 @@ async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<Apply
   if (mode === 'apply' && ids.length) await ensureRestorePoint()
   const results: ApplyResult[] = []
   for (const id of ids) {
+    // The Cloudflare DNS change backs up whatever DNS is set, so the Network page's choice goes first.
+    if (mode === 'apply' && id === 'net.dns' && store.network.get().dnsBackup) await undoDnsChoice()
     const r = mode === 'apply' ? await engine.apply(id) : await engine.revert(id)
     statusCache[id] = r.state
     if (r.ok) delete errors[id]
@@ -159,6 +165,27 @@ async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<Apply
     log(mode, `${mode === 'apply' ? 'Applied' : 'Reverted'} ${name}${failed ? ` (${failed} failed)` : ''}`, failed === 0)
   }
   return results
+}
+
+/* ---------------- Network ---------------- */
+
+const monitor = new net.PingMonitor()
+monitor.on('sample', (s) => emit('netmon', s))
+
+async function undoDnsChoice(): Promise<void> {
+  const n = store.network.get()
+  await net.restoreDns(n.dnsBackup)
+  store.network.set({})
+}
+
+/* ---------------- Debloat ---------------- */
+
+let bloatInstalled: Set<string> | null = null
+
+async function bloatViews(refresh: boolean): Promise<import('@shared/types').BloatView[]> {
+  if (!bloatInstalled || refresh) bloatInstalled = await installedBloat()
+  const removed = store.debloat.get().removed
+  return BLOAT_APPS.map(({ match: _m, ...a }) => ({ ...a, installed: bloatInstalled!.has(a.id), removedAt: bloatInstalled!.has(a.id) ? undefined : removed[a.id] }))
 }
 
 /* ---------------- Games ---------------- */
@@ -198,6 +225,7 @@ async function gameViews(): Promise<GameView[]> {
           highPriority: !!st?.highPriority,
           disableFso: !!st?.disableFso,
           highPerfGpu: !!st?.highPerfGpu,
+          netPriority: !!st?.netPriority,
           gameModeTrigger: !noTrigger.has(g.id)
         }
       }
@@ -508,6 +536,60 @@ const api: TachyonApi = {
     return results
   },
 
+  netRegions: async () => net.REGIONS,
+  scanRegions: () => net.scanRegions(),
+  startMonitor: (target) => monitor.start(target),
+  stopMonitor: async () => monitor.stop(),
+  traceRoute: (target) => net.traceRoute(target),
+  dnsBenchmark: async () => net.benchmarkDns(await net.currentDnsServers().catch(() => [])),
+  networkState: async () => ({ dnsProvider: store.network.get().dnsProvider }),
+  useDns: async (providerId) => {
+    const p = net.DNS_PROVIDERS.find((x) => x.id === providerId)
+    if (!p) throw new Error('Unknown DNS provider')
+    if (statusCache['net.dns'] === 'applied' || statusCache['net.dns'] === 'partial') await runTweaks(['net.dns'], 'revert')
+    const backup = await net.setDns(p.servers)
+    // Keep the oldest backup: it holds the DNS from before Tachyon changed anything.
+    store.network.update((n) => {
+      n.dnsBackup ??= backup
+      n.dnsProvider = p.id
+    })
+    log('apply', `Switched DNS to ${p.title}`)
+    return { dnsProvider: p.id }
+  },
+  restoreDns: async () => {
+    await undoDnsChoice()
+    log('revert', 'Put your previous DNS back')
+    return {}
+  },
+  gameConnections: async () => {
+    const g = gameMode.status().game ?? gameMode.detect()
+    if (!g) return []
+    return net.connectionsOf(g.pid, g.name)
+  },
+
+  bloatApps: (refresh) => bloatViews(!!refresh),
+  removeBloat: async (ids, everyone) => {
+    const results = []
+    for (const id of ids) {
+      const r = await removeBloat(id, everyone)
+      if (r.ok) store.debloat.update((d) => void (d.removed[id] = Date.now()))
+      results.push(r)
+    }
+    bloatInstalled = null
+    const ok = results.filter((r) => r.ok).length
+    if (results.length) log('apply', `Removed ${ok} of ${results.length} preinstalled apps`, ok === results.length)
+    return results
+  },
+  restoreBloat: async (id) => {
+    const r = await restoreBloat(id)
+    const title = BLOAT_APPS.find((a) => a.id === id)?.title ?? id
+    if (r.ok && r.via === 'store') await shell.openExternal(storeSearchUrl(id))
+    if (r.ok && r.via === 'local') store.debloat.update((d) => void delete d.removed[id])
+    bloatInstalled = null
+    log('revert', r.ok ? (r.via === 'local' ? `Reinstalled ${title}` : `Opened the Microsoft Store to reinstall ${title}`) : `Could not reinstall ${title}`, r.ok)
+    return r
+  },
+
   activity: async () => store.activity.get(),
 
   updateState: async () => updater.getState(),
@@ -534,7 +616,7 @@ const api: TachyonApi = {
 }
 
 function labelFor(k: string): string {
-  return { highPriority: 'high CPU priority', disableFso: 'fullscreen optimizations off', highPerfGpu: 'high-performance GPU' }[k] ?? k
+  return { highPriority: 'high CPU priority', disableFso: 'fullscreen optimizations off', highPerfGpu: 'high-performance GPU', netPriority: 'network priority' }[k] ?? k
 }
 
 for (const m of API_METHODS) {
@@ -665,6 +747,7 @@ app.on('before-quit', (e) => {
     return
   }
   native.holdTimerResolution(false)
+  monitor.stop()
   updater.stopUpdater()
   ps.dispose()
 })

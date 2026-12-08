@@ -12,7 +12,7 @@ import type {
 } from '@shared/types'
 import { api, on } from './bridge'
 
-export type PageId = 'overview' | 'optimize' | 'gamemode' | 'games' | 'boosts' | 'startup' | 'profiles' | 'settings'
+export type PageId = 'overview' | 'optimize' | 'network' | 'debloat' | 'gamemode' | 'games' | 'boosts' | 'startup' | 'profiles' | 'settings'
 
 export interface Toast {
   id: number

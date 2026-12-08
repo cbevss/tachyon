@@ -3,12 +3,13 @@ import { RefreshCw, Search } from 'lucide-react'
 import { CATEGORIES } from '@shared/catalog-meta'
 import type { CategoryId, TweakView } from '@shared/types'
 import { useApp } from '../state'
-import { Button, Empty, Impact, PageHead, Segmented, Toggle } from '../ui'
+import { Button, Empty, PageHead, Segmented } from '../ui'
+import { TweakRow, useBulkToggle, useTweakToggle } from '../components/TweakList'
 
 type Show = 'all' | 'on' | 'off'
 
 export function Optimize(): React.JSX.Element {
-  const { tweaks, focus, refreshTweaks, tweaksLoading, setTweaks, busy, confirm } = useApp()
+  const { tweaks, focus, refreshTweaks, tweaksLoading, busy } = useApp()
   const [cat, setCat] = useState<CategoryId | 'all'>((focus as CategoryId) ?? 'all')
   const [q, setQ] = useState('')
   const [show, setShow] = useState<Show>('all')
@@ -34,38 +35,8 @@ export function Optimize(): React.JSX.Element {
     [tweaks, cat, q, show]
   )
 
-  const toggle = async (t: TweakView, on: boolean): Promise<void> => {
-    if (on && (t.warning || t.risk === 'advanced')) {
-      const ok = await confirm({
-        title: `Turn on ${t.title.toLowerCase()}?`,
-        body: (
-          <>
-            <p>{t.warning ?? 'This is an advanced change. It helps on most PCs, but on some hardware it can cause problems. You can turn it off again here.'}</p>
-          </>
-        ),
-        confirm: 'Turn it on'
-      })
-      if (!ok) return
-    }
-    await setTweaks([t.id], on)
-  }
-
-  const bulk = async (items: TweakView[], on: boolean, title: string): Promise<void> => {
-    const ids = items.filter((t) => t.state !== 'unsupported' && (on ? t.state !== 'applied' : t.state === 'applied' || t.state === 'partial')).map((t) => t.id)
-    if (!ids.length) return
-    const risky = on ? items.filter((t) => ids.includes(t.id) && (t.warning || t.risk === 'advanced')) : []
-    const ok = await confirm({
-      title: `${on ? 'Turn on' : 'Turn off'} ${ids.length} ${title} changes?`,
-      body: (
-        <>
-          <p>{on ? 'Tachyon backs up each value before changing it.' : 'Tachyon puts back the values it saved before each change.'}</p>
-          {risky.length > 0 && <p>This includes advanced changes: {risky.map((r) => r.title).join(', ')}.</p>}
-        </>
-      ),
-      confirm: on ? 'Turn them on' : 'Turn them off'
-    })
-    if (ok) await setTweaks(ids, on)
-  }
+  const toggle = useTweakToggle()
+  const bulk = useBulkToggle()
 
   const counts = (id: CategoryId | 'all'): string => {
     const list = tweaks.filter((t) => (id === 'all' || t.category === id) && t.state !== 'unsupported')
@@ -136,27 +107,5 @@ export function Optimize(): React.JSX.Element {
         </div>
       </div>
     </div>
-  )
-}
-
-function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; onToggle(on: boolean): void }): React.JSX.Element {
-  const unsupported = t.state === 'unsupported'
-  return (
-    <li className={`tweak${unsupported ? ' na' : ''}${t.state === 'applied' ? ' is-on' : ''}`}>
-      <div className="tweak-text">
-        <div className="tweak-title">
-          <span>{t.title}</span>
-          <Impact level={t.impact} />
-          {t.risk === 'advanced' && <span className="tag warn">Advanced</span>}
-          {t.risk === 'moderate' && <span className="tag">Situational</span>}
-          {t.reboot && <span className="tag">Needs restart</span>}
-          {t.state === 'partial' && <span className="tag accent">Partly on</span>}
-          {unsupported && <span className="tag">Not available on this PC</span>}
-        </div>
-        <p className="tweak-desc">{t.description}</p>
-        {t.error && <p className="tweak-error">{t.error}</p>}
-      </div>
-      <Toggle label={t.title} on={t.state === 'applied'} busy={busy} disabled={unsupported} onChange={onToggle} />
-    </li>
   )
 }

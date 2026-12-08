@@ -629,6 +629,64 @@ export const TWEAKS: TweakDef[] = [
     }
   },
   {
+    id: 'net.niclatency',
+    category: 'network',
+    title: 'Low-latency adapter settings',
+    description:
+      'Turns off interrupt moderation, flow control and large send offload on wired adapters, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: true,
+    applicable: String.raw`
+      $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
+      foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
+        if (@(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword }).Count -gt 0) { return $true }
+      }
+      return $false`,
+    script: {
+      check: String.raw`
+        $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
+        $seen = 0
+        foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
+          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+            $seen++
+            if ("$($p.RegistryValue)" -ne '0') { return $false }
+          }
+        }
+        return ($seen -gt 0)`,
+      apply: String.raw`
+        $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
+        $saved = @()
+        try {
+          foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
+            foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+              $v = "$($p.RegistryValue)"
+              if ($v -eq '0') { continue }
+              Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction Stop
+              $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = $v }
+            }
+          }
+        } catch {
+          foreach ($i in $saved) { Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue }
+          throw
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -eq $State) {
+          # No backup: drivers ship with all of these on.
+          $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
+          foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
+            foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+              $def = "$($p.DefaultRegistryValue)"
+              if ($def) { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue $def -NoRestart -ErrorAction SilentlyContinue }
+            }
+          }
+          return
+        }
+        foreach ($i in @($State.items)) { Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue }`
+    }
+  },
+  {
     id: 'net.dns',
     category: 'network',
     title: 'Use Cloudflare DNS',
@@ -1044,6 +1102,113 @@ export const TWEAKS: TweakDef[] = [
     risk: 'moderate',
     reboot: false,
     reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsStore', name: 'AutoDownload', kind: 'DWord', value: 2 }]
+  },
+
+  /* ============================== DEBLOAT ============================== */
+  {
+    id: 'debloat.appraiser',
+    category: 'debloat',
+    title: 'Stop compatibility and telemetry scans',
+    description:
+      'Disables the scheduled tasks behind CompatTelRunner.exe and the Customer Experience program, which wake up to scan every installed program and can hold a core and the disk busy for minutes. Also stops disk diagnostics, feedback and map-update tasks.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return ((Test-Admin) -and @(Get-TachyonTasks).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $list = @(Get-TachyonTasks)
+        if ($list.Count -eq 0) { return $false }
+        foreach ($t in $list) { if ("$($t.State)" -ne 'Disabled') { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        try {
+          foreach ($t in @(Get-TachyonTasks)) {
+            $was = "$($t.State)"
+            if ($was -eq 'Disabled') { continue }
+            Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
+            $saved += @{ path = $t.TaskPath; name = $t.TaskName }
+          }
+        } catch {
+          foreach ($i in $saved) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }
+          throw
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $items = @()
+        if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-TachyonTasks | ForEach-Object { @{ path = $_.TaskPath; name = $_.TaskName } }) }
+        foreach ($i in $items) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }`
+    }
+  },
+  {
+    id: 'debloat.oem',
+    category: 'debloat',
+    title: 'Block manufacturer bloatware auto-installs',
+    description:
+      'Stops Windows from running the installer some motherboard and laptop makers hide in the firmware (the WPBT table that brings back vendor control panels after every reinstall), and from downloading manufacturer apps for devices you plug in. Drivers still install.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: true,
+    warning:
+      'Some anti-theft services, such as Absolute (Computrace), use the same firmware mechanism and stop reinstalling themselves. Leave this off if your work or school manages this PC.',
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager', name: 'DisableWpbtExecution', kind: 'DWord', value: 1 },
+      { path: `${POL}\\Device Metadata`, name: 'PreventDeviceMetadataFromNetwork', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Device Metadata', name: 'PreventDeviceMetadataFromNetwork', kind: 'DWord', value: 1, def: 0 }
+    ]
+  },
+  {
+    id: 'debloat.consumer',
+    category: 'debloat',
+    title: 'Stop Windows installing promoted apps',
+    description:
+      'Turns off "Microsoft consumer experiences", the feature that installs games and third-party apps from the Store on its own, along with preinstalled OEM suggestions. Apps you removed in Debloat stay removed.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\CloudContent`, name: 'DisableWindowsConsumerFeatures', kind: 'DWord', value: 1 },
+      { path: `${POL}\\CloudContent`, name: 'DisableConsumerAccountStateContent', kind: 'DWord', value: 1 },
+      { path: `${POL}\\CloudContent`, name: 'DisableCloudOptimizedContent', kind: 'DWord', value: 1 },
+      { path: CDM, name: 'OemPreInstalledAppsEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'PreInstalledAppsEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'PreInstalledAppsEverEnabled', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'debloat.onedrive',
+    category: 'debloat',
+    title: 'Turn off OneDrive',
+    description:
+      'Applies the Windows policy that stops OneDrive from starting and syncing, so it no longer uploads, indexes and holds memory in the background. OneDrive stays installed; turning this off lets it start again. Takes effect when you next sign in.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: true,
+    warning:
+      'Files that only live in OneDrive (shown with a cloud icon) cannot be opened from File Explorer while this is on. Make them "Always keep on this device" first, or use onedrive.com.',
+    reg: [{ path: `${POL}\\OneDrive`, name: 'DisableFileSyncNGSC', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'debloat.reserved',
+    category: 'debloat',
+    title: 'Release reserved storage',
+    description:
+      'Windows keeps about 7 GB of your system drive set aside for updates. This gives it back. Updates still install, but on a nearly full drive Windows may ask for space first.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    applicable: String.raw`return ((Test-Admin) -and $null -ne (Get-Command Get-WindowsReservedStorageState -ErrorAction SilentlyContinue))`,
+    script: {
+      check: String.raw`return ("$((Get-WindowsReservedStorageState -ErrorAction Stop).ReservedStorageState)" -eq 'Disabled')`,
+      apply: String.raw`
+        $was = "$((Get-WindowsReservedStorageState -ErrorAction Stop).ReservedStorageState)"
+        Set-WindowsReservedStorageState -State Disabled -ErrorAction Stop | Out-Null
+        return @{ was = $was }`,
+      revert: String.raw`
+        if ($null -ne $State -and $State.was -eq 'Disabled') { return }
+        Set-WindowsReservedStorageState -State Enabled -ErrorAction Stop | Out-Null`
+    }
   }
 ]
 

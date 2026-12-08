@@ -22,7 +22,12 @@ const COLS: { key: keyof GameTweakState; title: string; help: string }[] = [
   { key: 'gameModeTrigger', title: 'Starts Game Mode', help: 'Game Mode turns on when this game opens.' },
   { key: 'highPriority', title: 'High priority', help: 'Windows always starts this game at high CPU and disk priority.' },
   { key: 'disableFso', title: 'No fullscreen optimizations', help: 'Runs exclusive fullscreen the old way. Helps some older DirectX 9–11 games.' },
-  { key: 'highPerfGpu', title: 'Fast GPU', help: 'Always uses the high-performance graphics card on PCs with two.' }
+  { key: 'highPerfGpu', title: 'Fast GPU', help: 'Always uses the high-performance graphics card on PCs with two.' },
+  {
+    key: 'netPriority',
+    title: 'Network priority',
+    help: 'Tags the game’s packets as high priority (DSCP 46), so your router and Wi-Fi send them ahead of downloads and streams on the same connection.'
+  }
 ]
 
 export function Games(): React.JSX.Element {

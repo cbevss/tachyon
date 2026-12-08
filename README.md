@@ -14,7 +14,7 @@ No subscription, no premium tier, no account, no telemetry. Every feature is in 
 
 ## What it does
 
-### Optimize: 61 reversible changes in 10 categories
+### Optimize: 67 reversible changes in 11 categories
 
 Tachyon reads the current value of everything it touches and backs it up before changing it. Turning a change off restores the exact value you had, not a guessed default. It can also create a System Restore point first.
 
@@ -24,14 +24,35 @@ Tachyon reads the current value of everything it touches and backs it up before 
 | Latency | Foreground scheduler priority, less CPU reserved for background multimedia, top multimedia priority for games, Windows Game Mode, global timer resolution, dynamic tick off, HPET not forced |
 | Graphics | Hardware-accelerated GPU scheduling, windowed game optimizations, background recording off, Game Bar overlay off, fullscreen optimizations off, MSI mode for the GPU, AMD ULPS off, NVIDIA performance profile, NVIDIA telemetry off |
 | Input | Mouse acceleration off, fastest key repeat, no Sticky Keys pop-ups |
-| Network | Nagle's algorithm off, network throttling off, TCP stack tuning, adapter power saving off, Cloudflare DNS, reserved QoS bandwidth released, no peer-to-peer update sharing |
+| Network | Nagle's algorithm off, network throttling off, TCP stack tuning, adapter power saving off, low-latency adapter settings (interrupt moderation, flow control and large send offload off), Cloudflare DNS, reserved QoS bandwidth released, no peer-to-peer update sharing |
 | Memory & storage | Kernel kept in RAM, memory compression off, no last-access timestamps, no 8.3 file names |
 | Services | SysMain off, search indexing off, print spooler off, rarely used services off |
 | Privacy & background | Minimal telemetry, advertising ID off, activity history off, local-only Start search, no tips or silent app installs, no background Store apps, Copilot off, Recall off, Widgets off, Edge not running in the background, error report uploads off, no feedback requests |
 | Visuals & desktop | Performance visual effects, transparency off, instant menus, no startup delay for apps, faster shutdown |
 | Updates | No driver replacement by Windows Update, no automatic restarts while signed in, no Store auto-updates |
+| Debloat | Compatibility and telemetry scans (CompatTelRunner) stopped, no promoted app installs, no manufacturer bloatware from firmware or device downloads, OneDrive off, reserved storage released |
 
 Changes that only fit some PCs are marked Situational or Advanced, and ones Windows needs a restart for are marked too. Hardware-specific changes (NVIDIA, AMD) only show as available on PCs that have that hardware.
+
+### Network
+
+Find out where your ping comes from and cut the delay this PC adds.
+
+- **Game region test:** times a connection to cloud data centers in 19 regions, where most online games host their servers, and grades each on ping, jitter and packet loss.
+- **Live connection:** watch ping, jitter and loss once a second while you play, against a region, any server, or the servers your running game is connected to.
+- **Route check:** traces the path hop by hop and tells you whether the delay comes from your Wi-Fi or router, your ISP, or the distance to the server.
+- **Fastest DNS:** times lookups of game and launcher addresses through your current DNS, Cloudflare, Google, Quad9 and OpenDNS, and switches to the fastest. Your previous DNS is saved and can be put back.
+- **Network priority per game:** in Games, Windows tags the game's packets as Expedited Forwarding (DSCP 46), so your router and Wi-Fi send them ahead of downloads and streams on the same connection.
+
+Paid game routing services lower ping by sending traffic through their own servers. That needs a server network, so no app can do it from your PC alone; Tachyon covers everything that can be done locally.
+
+### Debloat
+
+- Removes the Store apps Windows installs for you: News, Weather, Solitaire, Clipchamp, Teams (personal), promoted games like Candy Crush and more. Apps people may rely on, such as Phone Link or the Xbox app, are listed but never picked by default.
+- Optionally removes the copy Windows keeps for new accounts, so feature updates do not bring the apps back.
+- Every removed app can be reinstalled from the same page.
+- Stops background bloat: compatibility scans, promoted app installs, manufacturer bloatware, Copilot, Recall, Widgets, Edge in the background and more.
+- Never touches the Microsoft Store, Xbox sign-in, Gaming Services, Windows Security, Windows Update or the runtimes apps need.
 
 ### Game Mode
 
@@ -58,7 +79,7 @@ Copy a share code (it starts with `TCHY1.`) and paste it anywhere. Whoever paste
 
 ### Also
 
-- Per-game settings: high priority, fullscreen optimizations off and the fast GPU on laptops with two GPUs.
+- Per-game settings: high priority, fullscreen optimizations off, network priority and the fast GPU on laptops with two GPUs.
 - Startup apps manager.
 - Live readings for processor load, memory, standby cache and timer resolution.
 - Automatic updates from GitHub releases.

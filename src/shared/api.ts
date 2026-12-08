@@ -2,6 +2,14 @@ import type {
   ActivityEntry,
   AppSettings,
   ApplyResult,
+  BloatResult,
+  BloatView,
+  DnsResult,
+  GameConnection,
+  NetRegion,
+  NetworkState,
+  RegionResult,
+  TraceResult,
   BoostGroup,
   BoostRun,
   BoostTaskMeta,
@@ -63,6 +71,21 @@ export interface TachyonApi {
   readShareCode(code: string): Promise<SharePayload>
   applyProfile(payload: SharePayload, opts: { includeGameMode: boolean; revertOthers: boolean }): Promise<ApplyResult[]>
 
+  netRegions(): Promise<NetRegion[]>
+  scanRegions(): Promise<RegionResult[]>
+  startMonitor(target: string): Promise<void>
+  stopMonitor(): Promise<void>
+  traceRoute(target: string): Promise<TraceResult>
+  dnsBenchmark(): Promise<DnsResult[]>
+  networkState(): Promise<NetworkState>
+  useDns(providerId: string): Promise<NetworkState>
+  restoreDns(): Promise<NetworkState>
+  gameConnections(): Promise<GameConnection[]>
+
+  bloatApps(refresh?: boolean): Promise<BloatView[]>
+  removeBloat(ids: string[], everyone: boolean): Promise<BloatResult[]>
+  restoreBloat(id: string): Promise<BloatResult>
+
   activity(): Promise<ActivityEntry[]>
 
   updateState(): Promise<UpdateState>
@@ -76,7 +99,7 @@ export interface TachyonApi {
   restartPc(): Promise<void>
 }
 
-export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate'
+export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate' | 'netmon'
 
 export const API_METHODS: (keyof TachyonApi)[] = [
   'systemInfo',
@@ -113,6 +136,19 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'shareCode',
   'readShareCode',
   'applyProfile',
+  'netRegions',
+  'scanRegions',
+  'startMonitor',
+  'stopMonitor',
+  'traceRoute',
+  'dnsBenchmark',
+  'networkState',
+  'useDns',
+  'restoreDns',
+  'gameConnections',
+  'bloatApps',
+  'removeBloat',
+  'restoreBloat',
   'activity',
   'updateState',
   'checkForUpdates',

@@ -271,6 +271,15 @@
   "reboot": true
  },
  {
+  "id": "net.niclatency",
+  "category": "network",
+  "title": "Low-latency adapter settings",
+  "description": "Turns off interrupt moderation, flow control and large send offload on wired adapters, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping.",
+  "impact": 2,
+  "risk": "moderate",
+  "reboot": true
+ },
+ {
   "id": "net.dns",
   "category": "network",
   "title": "Use Cloudflare DNS",
@@ -445,7 +454,7 @@
   "id": "privacy.widgets",
   "category": "privacy",
   "title": "Turn off Widgets",
-  "description": "Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time.",
+  "description": "Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time. Newer Windows 11 builds protect this setting from apps; there, turn Widgets off in Settings, Personalization, Taskbar.",
   "impact": 1,
   "risk": "safe",
   "reboot": false
@@ -545,6 +554,53 @@
   "category": "updates",
   "title": "Stop Store apps auto-updating",
   "description": "Prevents the Microsoft Store from downloading app updates in the background. Update from the Store library when it suits you.",
+  "impact": 1,
+  "risk": "moderate",
+  "reboot": false
+ },
+ {
+  "id": "debloat.appraiser",
+  "category": "debloat",
+  "title": "Stop compatibility and telemetry scans",
+  "description": "Disables the scheduled tasks behind CompatTelRunner.exe and the Customer Experience program, which wake up to scan every installed program and can hold a core and the disk busy for minutes. Also stops disk diagnostics, feedback and map-update tasks.",
+  "impact": 2,
+  "risk": "safe",
+  "reboot": false
+ },
+ {
+  "id": "debloat.oem",
+  "category": "debloat",
+  "title": "Block manufacturer bloatware auto-installs",
+  "description": "Stops Windows from running the installer some motherboard and laptop makers hide in the firmware (the WPBT table that brings back vendor control panels after every reinstall), and from downloading manufacturer apps for devices you plug in. Drivers still install.",
+  "impact": 2,
+  "risk": "moderate",
+  "reboot": true,
+  "warning": "Some anti-theft services, such as Absolute (Computrace), use the same firmware mechanism and stop reinstalling themselves. Leave this off if your work or school manages this PC."
+ },
+ {
+  "id": "debloat.consumer",
+  "category": "debloat",
+  "title": "Stop Windows installing promoted apps",
+  "description": "Turns off \"Microsoft consumer experiences\", the feature that installs games and third-party apps from the Store on its own, along with preinstalled OEM suggestions. Apps you removed in Debloat stay removed.",
+  "impact": 1,
+  "risk": "safe",
+  "reboot": false
+ },
+ {
+  "id": "debloat.onedrive",
+  "category": "debloat",
+  "title": "Turn off OneDrive",
+  "description": "Applies the Windows policy that stops OneDrive from starting and syncing, so it no longer uploads, indexes and holds memory in the background. OneDrive stays installed; turning this off lets it start again. Takes effect when you next sign in.",
+  "impact": 2,
+  "risk": "moderate",
+  "reboot": true,
+  "warning": "Files that only live in OneDrive (shown with a cloud icon) cannot be opened from File Explorer while this is on. Make them \"Always keep on this device\" first, or use onedrive.com."
+ },
+ {
+  "id": "debloat.reserved",
+  "category": "debloat",
+  "title": "Release reserved storage",
+  "description": "Windows keeps about 7 GB of your system drive set aside for updates. This gives it back. Updates still install, but on a nearly full drive Windows may ask for space first.",
   "impact": 1,
   "risk": "moderate",
   "reboot": false

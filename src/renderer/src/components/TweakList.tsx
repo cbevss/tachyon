@@ -1,0 +1,76 @@
+import type { TweakView } from '@shared/types'
+import { useApp } from '../state'
+import { Impact, Toggle } from '../ui'
+
+/** Turns one change on or off, asking first when it is advanced or carries a warning. */
+export function useTweakToggle(): (t: TweakView, on: boolean) => Promise<void> {
+  const { setTweaks, confirm } = useApp()
+  return async (t, on) => {
+    if (on && (t.warning || t.risk === 'advanced')) {
+      const ok = await confirm({
+        title: `Turn on ${t.title.toLowerCase()}?`,
+        body: <p>{t.warning ?? 'This is an advanced change. It helps on most PCs, but on some hardware it can cause problems. You can turn it off again here.'}</p>,
+        confirm: 'Turn it on'
+      })
+      if (!ok) return
+    }
+    await setTweaks([t.id], on)
+  }
+}
+
+/** Turns a set of changes on or off after one confirmation. */
+export function useBulkToggle(): (items: TweakView[], on: boolean, title: string) => Promise<void> {
+  const { setTweaks, confirm } = useApp()
+  return async (items, on, title) => {
+    const ids = items.filter((t) => t.state !== 'unsupported' && (on ? t.state !== 'applied' : t.state === 'applied' || t.state === 'partial')).map((t) => t.id)
+    if (!ids.length) return
+    const risky = on ? items.filter((t) => ids.includes(t.id) && (t.warning || t.risk === 'advanced')) : []
+    const ok = await confirm({
+      title: `${on ? 'Turn on' : 'Turn off'} ${ids.length} ${title} changes?`,
+      body: (
+        <>
+          <p>{on ? 'Tachyon backs up each value before changing it.' : 'Tachyon puts back the values it saved before each change.'}</p>
+          {risky.length > 0 && <p>This includes changes to read first: {risky.map((r) => r.title).join(', ')}.</p>}
+        </>
+      ),
+      confirm: on ? 'Turn them on' : 'Turn them off'
+    })
+    if (ok) await setTweaks(ids, on)
+  }
+}
+
+export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; onToggle(on: boolean): void }): React.JSX.Element {
+  const unsupported = t.state === 'unsupported'
+  return (
+    <li className={`tweak${unsupported ? ' na' : ''}${t.state === 'applied' ? ' is-on' : ''}`}>
+      <div className="tweak-text">
+        <div className="tweak-title">
+          <span>{t.title}</span>
+          <Impact level={t.impact} />
+          {t.risk === 'advanced' && <span className="tag warn">Advanced</span>}
+          {t.risk === 'moderate' && <span className="tag">Situational</span>}
+          {t.reboot && <span className="tag">Needs restart</span>}
+          {t.state === 'partial' && <span className="tag accent">Partly on</span>}
+          {unsupported && <span className="tag">Not available on this PC</span>}
+        </div>
+        <p className="tweak-desc">{t.description}</p>
+        {t.error && <p className="tweak-error">{t.error}</p>}
+      </div>
+      <Toggle label={t.title} on={t.state === 'applied'} busy={busy} disabled={unsupported} onChange={onToggle} />
+    </li>
+  )
+}
+
+/** The listed changes, in the order given. Ids the catalog does not have are skipped. */
+export function TweakList({ ids }: { ids: string[] }): React.JSX.Element {
+  const { tweaks, busy } = useApp()
+  const toggle = useTweakToggle()
+  const items = ids.map((id) => tweaks.find((t) => t.id === id)).filter((t): t is TweakView => !!t)
+  return (
+    <ul className="tweaks">
+      {items.map((t) => (
+        <TweakRow key={t.id} t={t} busy={busy.has(t.id)} onToggle={(on) => void toggle(t, on)} />
+      ))}
+    </ul>
+  )
+}

@@ -10,7 +10,8 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'services', title: 'Services', blurb: 'Background services most gaming PCs never use.' },
   { id: 'privacy', title: 'Privacy & background', blurb: 'Telemetry, ads and apps that run when you are not looking.' },
   { id: 'visuals', title: 'Visuals & desktop', blurb: 'Animations, delays and timeouts.' },
-  { id: 'updates', title: 'Updates', blurb: 'Keep Windows Update from getting in the way.' }
+  { id: 'updates', title: 'Updates', blurb: 'Keep Windows Update from getting in the way.' },
+  { id: 'debloat', title: 'Debloat', blurb: 'Background scans, promoted apps and OEM extras Windows adds on its own.' }
 ]
 
 const RECOMMENDED = [
@@ -49,7 +50,9 @@ const RECOMMENDED = [
   'visuals.menudelay',
   'visuals.startupdelay',
   'updates.drivers',
-  'updates.reboot'
+  'updates.reboot',
+  'debloat.appraiser',
+  'debloat.consumer'
 ]
 
 const COMPETITIVE = [
@@ -64,6 +67,7 @@ const COMPETITIVE = [
   'graphics.nvidia',
   'input.keyboard',
   'net.nicpower',
+  'net.niclatency',
   'memory.pagingexec',
   'memory.8dot3',
   'services.sysmain',
@@ -72,8 +76,34 @@ const COMPETITIVE = [
   'privacy.wer',
   'visuals.effects',
   'visuals.transparency',
-  'visuals.shutdown'
+  'visuals.shutdown',
+  'debloat.oem'
 ]
+
+/** Changes that cut what Windows runs and installs behind your back. Shown on the Debloat page. */
+export const DEBLOAT_TWEAKS = [
+  'debloat.appraiser',
+  'debloat.consumer',
+  'debloat.oem',
+  'debloat.onedrive',
+  'debloat.reserved',
+  'privacy.telemetry',
+  'privacy.copilot',
+  'privacy.recall',
+  'privacy.widgets',
+  'privacy.edge',
+  'privacy.bgapps',
+  'privacy.tips',
+  'privacy.wer',
+  'graphics.gamedvr',
+  'services.sysmain',
+  'services.unused',
+  'net.do',
+  'updates.store'
+]
+
+/** The connection changes, in the order the Network page lists them. */
+export const NETWORK_TWEAKS = ['net.nagle', 'net.throttle', 'net.tcp', 'net.qos', 'net.do', 'net.nicpower', 'net.niclatency', 'net.dns']
 
 export const PRESETS: PresetDef[] = [
   {
@@ -93,6 +123,27 @@ export const PRESETS: PresetDef[] = [
     title: 'Laptop',
     description: 'Recommended without the changes that cost battery life.',
     tweaks: RECOMMENDED.filter((t) => !['power.plan', 'power.usb', 'latency.hpet'].includes(t))
+  },
+  {
+    id: 'debloat',
+    title: 'Debloat',
+    description: 'Stops the background scans, promoted apps, Copilot, Widgets and other extras Windows runs on its own.',
+    tweaks: [
+      'debloat.appraiser',
+      'debloat.consumer',
+      'debloat.oem',
+      'privacy.telemetry',
+      'privacy.copilot',
+      'privacy.recall',
+      'privacy.widgets',
+      'privacy.edge',
+      'privacy.bgapps',
+      'privacy.tips',
+      'privacy.wer',
+      'graphics.gamedvr',
+      'services.unused',
+      'net.do'
+    ]
   },
   {
     id: 'privacy',
