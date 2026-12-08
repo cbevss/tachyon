@@ -70,29 +70,6 @@ Download `Tachyon-Setup-x.y.z.exe` from [Releases](https://github.com/cbevss/tac
 
 The installer is not code-signed yet, so Windows SmartScreen may say it is from an unknown publisher. Choose **More info**, then **Run anyway**. If you would rather check first, every release is built from this repository by GitHub Actions.
 
-## Building from source
-
-You need Node.js 22 or newer on Windows.
-
-```powershell
-npm ci
-npm run dev        # run the app with hot reload
-npm run verify     # parse every PowerShell script Tachyon can run
-npm run dist       # build the installer into dist/
-```
-
-`npm run preview:ui` runs the interface in a normal browser with sample data, which is handy for working on the design.
-
-To test every change against your own PC, run this from an elevated terminal. It applies each change, checks it, reverts it and checks the original state came back:
-
-```powershell
-$env:TACHYON_ROUNDTRIP = '1'; npm run verify
-```
-
-## Releasing
-
-Bump `version` in `package.json`, then push a tag such as `v1.0.1`. GitHub Actions builds the installer and publishes the release, and installed copies update themselves.
-
 ## License
 
 MIT
