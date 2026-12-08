@@ -21,8 +21,10 @@ while ($true) {
   $id = $line.Substring(0, $sep)
   $code = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line.Substring($sep + 1)))
   try {
-    $r = & ([scriptblock]::Create($code))
-    if ($r -is [array]) { if ($r.Count -gt 0) { $r = $r[$r.Count - 1] } else { $r = $null } }
+    # The last thing a script outputs is its result; anything before it is stray output. Collecting
+    # into @() first keeps a list returned with 'return ,$list' whole instead of taking its last item.
+    $r = @(& ([scriptblock]::Create($code)))
+    if ($r.Count -gt 0) { $r = $r[$r.Count - 1] } else { $r = $null }
     $o = @{ ok = $true; result = $r }
   } catch {
     $o = @{ ok = $false; error = ($_.Exception.Message -replace '\\s+', ' ').Trim() }

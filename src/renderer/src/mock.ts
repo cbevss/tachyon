@@ -94,7 +94,7 @@ export function createMockBridge(): Bridge {
     ['eu-fr', 'EU France', 'Paris', 19],
     ['eu-central', 'EU Central', 'Frankfurt', 21],
     ['eu-north', 'EU North', 'Stockholm', 38],
-    ['me', 'Middle East', 'Bahrain', 112],
+    ['me', 'Middle East', 'UAE', 112],
     ['sg', 'Southeast Asia', 'Singapore', 171],
     ['jp', 'Japan', 'Tokyo', 228],
     ['au', 'Oceania', 'Sydney', 0]

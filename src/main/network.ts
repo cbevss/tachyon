@@ -31,7 +31,7 @@ export const REGIONS: NetRegion[] = [
   { id: 'eu-fr', title: 'EU France', area: 'Paris', host: 'dynamodb.eu-west-3.amazonaws.com' },
   { id: 'eu-central', title: 'EU Central', area: 'Frankfurt', host: 'dynamodb.eu-central-1.amazonaws.com' },
   { id: 'eu-north', title: 'EU North', area: 'Stockholm', host: 'dynamodb.eu-north-1.amazonaws.com' },
-  { id: 'me', title: 'Middle East', area: 'Bahrain', host: 'dynamodb.me-south-1.amazonaws.com' },
+  { id: 'me', title: 'Middle East', area: 'UAE', host: 'dynamodb.me-central-1.amazonaws.com' },
   { id: 'za', title: 'South Africa', area: 'Cape Town', host: 'dynamodb.af-south-1.amazonaws.com' },
   { id: 'in', title: 'India', area: 'Mumbai', host: 'dynamodb.ap-south-1.amazonaws.com' },
   { id: 'sg', title: 'Southeast Asia', area: 'Singapore', host: 'dynamodb.ap-southeast-1.amazonaws.com' },
@@ -56,7 +56,7 @@ const DNS_TEST_NAMES = [
   'battle.net',
   'ea.com',
   'xboxlive.com',
-  'playstation.net',
+  'playstation.com',
   'discord.com',
   'twitch.tv',
   'ubisoft.com'
@@ -155,7 +155,9 @@ function saturate(direction: 'down' | 'up', until: Promise<void>): Promise<numbe
     if (stopped) return
     const req =
       direction === 'down'
-        ? request({ host: SPEED_HOST, path: '/__down?bytes=250000000', method: 'GET' }, (res) => {
+        ? // Cloudflare refuses requests for 100 MB or more, so each stream asks for less and repeats.
+          request({ host: SPEED_HOST, path: '/__down?bytes=90000000', method: 'GET' }, (res) => {
+            if (res.statusCode !== 200) return void res.resume()
             res.on('data', (d: Buffer) => (bytes += d.length))
             res.on('end', () => stream())
             res.on('error', () => undefined)
@@ -293,7 +295,10 @@ export const PS = {
   currentDns: String.raw`
     $a = Get-PrimaryAdapter
     if (-not $a) { return ,@() }
-    return ,@(@((Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ErrorAction SilentlyContinue).ServerAddresses) | Select-Object -Unique)`,
+    # One entry per address family; reading ServerAddresses straight off the pair loses IPv4.
+    $out = @()
+    foreach ($r in @(Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ErrorAction SilentlyContinue)) { $out += @($r.ServerAddresses) }
+    return ,@($out | Where-Object { $_ } | Select-Object -Unique)`,
   connection: 'return Get-ConnectionInfo',
   /** Changes whenever Windows starts routing through a different adapter. */
   primaryId: String.raw`$a = Get-PrimaryAdapter; if ($a) { return "$($a.InterfaceGuid)" } else { return '' }`,

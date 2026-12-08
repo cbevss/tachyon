@@ -119,6 +119,18 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
     it(t.id, async () => {
       const before = await engine.status(t.id)
       if (before === 'unsupported') return console.log(`${t.id}: not available on this PC`)
+      // A change that is already on is turned off and back on, so the PC ends as it started and
+      // the apply records a real previous state instead of its own. Without the app's backup some
+      // changes deliberately leave things as they are on revert, so only the re-apply is checked.
+      if (before === 'applied') {
+        const reverted = await engine.revert(t.id)
+        expect(reverted.error, `${t.id} revert`).toBeUndefined()
+        if (reverted.state === 'applied') console.log(`${t.id}: kept on, no backup to revert to`)
+        const applied = await engine.apply(t.id)
+        expect(applied.error, `${t.id} apply`).toBeUndefined()
+        expect(applied.state, `${t.id} state after apply`).toBe('applied')
+        return
+      }
       const applied = await engine.apply(t.id)
       expect(applied.error, `${t.id} apply`).toBeUndefined()
       expect(applied.state, `${t.id} state after apply`).toBe('applied')

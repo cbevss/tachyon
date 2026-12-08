@@ -1333,7 +1333,10 @@ export const TWEAKS: TweakDef[] = [
     impact: 1,
     risk: 'moderate',
     reboot: false,
-    applicable: String.raw`return ((Test-Admin) -and $null -ne (Get-Command Get-WindowsReservedStorageState -ErrorAction SilentlyContinue))`,
+    // Some Windows builds refuse even to read the state, as administrator too; then it is not offered.
+    applicable: String.raw`
+      if (-not (Test-Admin) -or $null -eq (Get-Command Get-WindowsReservedStorageState -ErrorAction SilentlyContinue)) { return $false }
+      try { $null = Get-WindowsReservedStorageState -ErrorAction Stop; return $true } catch { return $false }`,
     script: {
       check: String.raw`return ("$((Get-WindowsReservedStorageState -ErrorAction Stop).ReservedStorageState)" -eq 'Disabled')`,
       apply: String.raw`
