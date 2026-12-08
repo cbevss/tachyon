@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, Gauge, Play, Radar, Route, Square } from 'lucide-react'
-import { NETWORK_TWEAKS } from '@shared/catalog-meta'
+import { Activity, Cable, Gauge, Play, Radar, Route, Square, Wifi, WifiOff } from 'lucide-react'
+import { CONNECTION_ONLY, NETWORK_TWEAKS } from '@shared/catalog-meta'
 import { grade, pingStats, readTrace, type Grade } from '@shared/netstats'
-import type { BloatTestResult, DnsResult, GameConnection, MatchPing, MonitorSample, NetRegion, NetworkState, RegionResult, TraceResult } from '@shared/types'
+import type { BloatTestResult, ConnectionInfo, DnsResult, GameConnection, MatchPing, MonitorSample, NetRegion, NetworkState, RegionResult, TraceResult } from '@shared/types'
 import { api, on } from '../bridge'
 import { ago, useApp } from '../state'
 import { Button, Empty, PageHead, Section, Select, SettingRow, Toggle } from '../ui'
@@ -48,8 +48,10 @@ export function NetworkPage(): React.JSX.Element {
     void api.netRegions().then(setRegions)
     void api.networkState().then(setNetState)
     const off = on<MonitorSample>('netmon', (s) => setSamples((l) => [...l, s.ms].slice(-120)))
+    const offConn = on<ConnectionInfo>('connection', (c) => setNetState((n) => ({ ...n, connection: c })))
     return () => {
       off()
+      offConn()
       void api.stopMonitor()
     }
   }, [])
@@ -162,7 +164,11 @@ export function NetworkPage(): React.JSX.Element {
   const last = samples.length ? samples[samples.length - 1] : undefined
   const scale = Math.max(60, ...samples.filter((s): s is number => s !== null).map((s) => s * 1.25))
   const finding = trace ? readTrace(trace.hops) : null
-  const netItems = tweaks.filter((t) => NETWORK_TWEAKS.includes(t.id) && t.id !== 'net.dns')
+  const conn = netState.connection
+  // Changes for the kind of connection you are not using right now are hidden, not shown greyed out.
+  const hidden = conn?.type === 'ethernet' ? CONNECTION_ONLY.wifi : conn?.type === 'wifi' ? CONNECTION_ONLY.ethernet : []
+  const shown = NETWORK_TWEAKS.filter((id) => id !== 'net.dns' && !(hidden.includes(id) && tweaks.find((t) => t.id === id)?.state === 'unsupported'))
+  const netItems = tweaks.filter((t) => shown.includes(t.id))
 
   return (
     <div className="network">
@@ -175,6 +181,8 @@ export function NetworkPage(): React.JSX.Element {
           </Button>
         }
       />
+
+      {conn && <ConnectionCard c={conn} />}
 
       <Section title="Ping to game regions" aside={best && <span className="muted">Closest: {region(best.id)?.title}</span>}>
         {!scan ? (
@@ -469,7 +477,9 @@ export function NetworkPage(): React.JSX.Element {
           </Button>
         }
       >
-        <TweakList ids={NETWORK_TWEAKS.filter((id) => id !== 'net.dns')} />
+        <TweakList ids={shown} />
+        {conn?.type === 'ethernet' && <p className="muted small">Wi-Fi changes are hidden because you are on a cable. They come back when you switch to Wi-Fi.</p>}
+        {conn?.type === 'wifi' && <p className="muted small">Cable-only changes are hidden while you are on Wi-Fi. Adapter changes only touch the connection you are using.</p>}
         <p className="muted small">
           For the games you play most, also turn on Network priority in{' '}
           <button type="button" className="link" onClick={() => go('games')}>
@@ -484,6 +494,50 @@ export function NetworkPage(): React.JSX.Element {
         do it from your PC alone. What Tachyon can do is show you where your delay comes from, choose the fastest DNS, stop Windows and your adapter from adding delay, and give game
         traffic priority on your own network.
       </p>
+    </div>
+  )
+}
+
+function ConnectionCard({ c }: { c: ConnectionInfo }): React.JSX.Element {
+  const Icon = c.type === 'wifi' ? Wifi : c.type === 'none' ? WifiOff : Cable
+  const title = c.type === 'wifi' ? `Wi-Fi${c.ssid ? `: ${c.ssid}` : ''}` : c.type === 'ethernet' ? 'Cable (Ethernet)' : c.type === 'none' ? 'Not connected' : c.name
+  const band = c.band ?? (c.channel === undefined ? undefined : c.channel <= 14 ? '2.4 GHz' : c.channel >= 191 ? '6 GHz' : '5 GHz')
+  const facts: [string, string][] = []
+  if (c.type !== 'none') facts.push(['Adapter', c.description || c.name])
+  if (c.linkSpeed) facts.push(['Link', c.linkSpeed])
+  if (c.signal !== undefined) facts.push(['Signal', `${c.signal}%`])
+  if (band) facts.push(['Band', `${band}${c.channel !== undefined ? ` · channel ${c.channel}` : ''}`])
+  if (c.radio) facts.push(['Standard', c.radio])
+  const weak = c.signal !== undefined && c.signal < 60
+  return (
+    <div className={`net-conn ${c.type}`}>
+      <span className="net-conn-icon" aria-hidden>
+        <Icon size={22} />
+      </span>
+      <div className="net-conn-main">
+        <div className="net-conn-title">
+          {title}
+          {c.type === 'wifi' && weak && <span className="tag warn">Weak signal</span>}
+          {c.type === 'ethernet' && <span className="tag accent">Best for games</span>}
+        </div>
+        <div className="row-help">
+          {c.type === 'ethernet'
+            ? 'Tachyon tunes this adapter and leaves Wi-Fi alone.'
+            : c.type === 'wifi'
+              ? 'Tachyon tunes your Wi-Fi card. A cable is still steadier when you can use one.'
+              : c.type === 'none'
+                ? 'No connected adapter has a route to the internet.'
+                : 'Tachyon tunes this adapter.'}
+        </div>
+      </div>
+      <dl className="net-conn-facts">
+        {facts.map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   )
 }

@@ -245,10 +245,28 @@
   "reboot": false
  },
  {
+  "id": "input.usbpower",
+  "category": "input",
+  "title": "Keep controllers and USB devices awake",
+  "description": "Clears \"Allow the computer to turn off this device to save power\" on USB hubs, input devices and Bluetooth radios. Stops controllers, wireless dongles and headsets from dropping out or taking a moment to wake after you stop touching them.",
+  "impact": 2,
+  "risk": "safe",
+  "reboot": false
+ },
+ {
+  "id": "input.swiftpair",
+  "category": "input",
+  "title": "Stop Bluetooth pairing scans",
+  "description": "Turns off Swift Pair, which keeps the Bluetooth radio scanning for nearby devices to offer pairing pop-ups. Leaves more radio time for a Bluetooth controller or headset, and no pop-ups mid-match. Pairing from Settings still works.",
+  "impact": 1,
+  "risk": "safe",
+  "reboot": false
+ },
+ {
   "id": "net.nagle",
   "category": "network",
   "title": "Turn off Nagle's algorithm",
-  "description": "Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to every connected adapter.",
+  "description": "Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to the connection you are using.",
   "impact": 2,
   "risk": "safe",
   "reboot": false
@@ -275,7 +293,7 @@
   "id": "net.nicpower",
   "category": "network",
   "title": "Turn off network adapter power saving",
-  "description": "Disables Energy-Efficient Ethernet, Green Ethernet and \"allow the computer to turn off this device\" on connected adapters. Prevents link micro-sleeps that show up as ping spikes.",
+  "description": "Disables Energy-Efficient Ethernet, Green Ethernet, driver power saving and \"allow the computer to turn off this device\" on the adapter you are connected through. Prevents link micro-sleeps that show up as ping spikes.",
   "impact": 2,
   "risk": "safe",
   "reboot": true
@@ -283,17 +301,35 @@
  {
   "id": "net.niclatency",
   "category": "network",
-  "title": "Low-latency adapter settings",
-  "description": "Turns off interrupt moderation, flow control and large send offload on wired adapters, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping.",
+  "title": "Low-latency Ethernet settings",
+  "description": "Turns off interrupt moderation, flow control and large send offload on your wired adapter, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping. Only offered while you are on a cable.",
   "impact": 2,
   "risk": "moderate",
   "reboot": true
  },
  {
+  "id": "net.wifi",
+  "category": "network",
+  "title": "Low-latency Wi-Fi settings",
+  "description": "Sets the Wi-Fi driver to roam as little as possible, prefer 5 GHz, and stop power saving, packet coalescing and MIMO power save. Background roaming scans are the usual cause of a ping spike every minute or so on Wi-Fi. Wi-Fi reconnects once, for a few seconds, when this changes. Only offered while you are on Wi-Fi.",
+  "impact": 3,
+  "risk": "safe",
+  "reboot": false
+ },
+ {
+  "id": "net.wifipower",
+  "category": "network",
+  "title": "Wi-Fi at maximum performance",
+  "description": "Sets \"Wireless Adapter Settings\" on your current power plan to Maximum Performance, so Windows never asks the Wi-Fi card to doze between packets. Only offered while you are on Wi-Fi.",
+  "impact": 2,
+  "risk": "safe",
+  "reboot": false
+ },
+ {
   "id": "net.dns",
   "category": "network",
   "title": "Use Cloudflare DNS",
-  "description": "Points connected adapters at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.",
+  "description": "Points the connection you are using at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.",
   "impact": 1,
   "risk": "safe",
   "reboot": false

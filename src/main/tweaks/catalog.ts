@@ -7,6 +7,9 @@ const GAMES_TASK = `${MM}\\Tasks\\Games`
 const DWM_USER_GPU = 'HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences'
 const POL = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows'
 const CDM = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager'
+// Power plan: Wireless Adapter Settings > Power Saving Mode (0 = Maximum Performance).
+const WIFI_SUB = '19cbb8fa-5279-450e-9fac-8a3d5fedd0c1'
+const WIFI_POWER = '12bbebe6-58d6-4636-95bb-3217ef867c1a'
 const DISPLAY_CLASS = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}'
 
 export const TACHYON_PLAN = '7ac40de1-7a2c-4b8e-9d1a-0c4f0b1e5d27'
@@ -513,45 +516,97 @@ export const TWEAKS: TweakDef[] = [
     ]
   },
 
+  {
+    id: 'input.usbpower',
+    category: 'input',
+    title: 'Keep controllers and USB devices awake',
+    description:
+      'Clears "Allow the computer to turn off this device to save power" on USB hubs, input devices and Bluetooth radios. Stops controllers, wireless dongles and headsets from dropping out or taking a moment to wake after you stop touching them.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return (@(Get-UsbPowerDevices).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $d = @(Get-UsbPowerDevices)
+        if ($d.Count -eq 0) { return $false }
+        foreach ($x in $d) { if ($x.Enable) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        try {
+          foreach ($x in @(Get-UsbPowerDevices)) {
+            if (-not $x.Enable) { continue }
+            Set-CimInstance -InputObject $x -Property @{ Enable = $false } -ErrorAction Stop
+            $saved += @{ name = [string]$x.InstanceName }
+          }
+        } catch {
+          foreach ($x in @(Get-UsbPowerDevices)) {
+            if (@($saved | ForEach-Object { $_.name }) -contains [string]$x.InstanceName) { Set-CimInstance -InputObject $x -Property @{ Enable = $true } -ErrorAction SilentlyContinue }
+          }
+          throw
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        # Without a backup, turn it back on everywhere: Windows enables it by default.
+        $names = $null
+        if ($null -ne $State) { $names = @(@($State.items) | ForEach-Object { [string]$_.name }) }
+        foreach ($x in @(Get-UsbPowerDevices)) {
+          if ($x.Enable) { continue }
+          if ($null -eq $names -or $names -contains [string]$x.InstanceName) { Set-CimInstance -InputObject $x -Property @{ Enable = $true } -ErrorAction SilentlyContinue }
+        }`
+    }
+  },
+  {
+    id: 'input.swiftpair',
+    category: 'input',
+    title: 'Stop Bluetooth pairing scans',
+    description:
+      'Turns off Swift Pair, which keeps the Bluetooth radio scanning for nearby devices to offer pairing pop-ups. Leaves more radio time for a Bluetooth controller or headset, and no pop-ups mid-match. Pairing from Settings still works.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Bluetooth', name: 'QuickPair', kind: 'DWord', value: 0, def: 1 }]
+  },
+
   /* ============================== NETWORK ============================== */
+  // Adapter tweaks only touch the connection Windows routes internet traffic through (see
+  // Get-PrimaryAdapter), so a Wi-Fi card is left alone while you play on a cable and the other
+  // way round. Re-applying after switching connections adds the new adapter's originals to the
+  // backup instead of replacing it.
   {
     id: 'net.nagle',
     category: 'network',
     title: "Turn off Nagle's algorithm",
     description:
-      'Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to every connected adapter.',
+      'Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to the connection you are using.',
     impact: 2,
     risk: 'safe',
     reboot: false,
+    applicable: String.raw`return ($null -ne (Get-PrimaryAdapter))`,
     script: {
       check: String.raw`
-        $ifs = @(Get-ActiveAdapters | ForEach-Object { $_.NetAdapter.InterfaceGuid })
-        if ($ifs.Count -eq 0) { return $false }
-        foreach ($g in $ifs) {
-          $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g"
-          if (-not (Test-RegEq $p 'TcpAckFrequency' 1) -or -not (Test-RegEq $p 'TCPNoDelay' 1)) { return $false }
-        }
-        return $true`,
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
+        $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($a.InterfaceGuid)"
+        return ((Test-RegEq $p 'TcpAckFrequency' 1) -and (Test-RegEq $p 'TCPNoDelay' 1))`,
       apply: String.raw`
-        $ifs = @(Get-ActiveAdapters | ForEach-Object { $_.NetAdapter.InterfaceGuid })
-        if ($ifs.Count -eq 0) { throw 'No connected network adapter found' }
-        $saved = @()
-        foreach ($g in $ifs) {
-          $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g"
-          $saved += @{ path = $p; ack = (Read-Reg $p 'TcpAckFrequency'); nd = (Read-Reg $p 'TCPNoDelay') }
-          Write-Reg $p 'TcpAckFrequency' 'DWord' 1
-          Write-Reg $p 'TCPNoDelay' 'DWord' 1
-        }
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
+        $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($a.InterfaceGuid)"
+        $saved = @(@{ path = $p; ack = (Read-Reg $p 'TcpAckFrequency'); nd = (Read-Reg $p 'TCPNoDelay') })
+        Write-Reg $p 'TcpAckFrequency' 'DWord' 1
+        Write-Reg $p 'TCPNoDelay' 'DWord' 1
         return @{ items = $saved }`,
       revert: String.raw`
         if ($null -ne $State) {
           foreach ($i in @($State.items)) { Restore-Reg $i.path 'TcpAckFrequency' $i.ack; Restore-Reg $i.path 'TCPNoDelay' $i.nd }
           return
         }
-        foreach ($g in @(Get-ActiveAdapters | ForEach-Object { $_.NetAdapter.InterfaceGuid })) {
-          $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g"
-          Remove-Reg $p 'TcpAckFrequency'; Remove-Reg $p 'TCPNoDelay'
-        }`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return }
+        $p = "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$($a.InterfaceGuid)"
+        Remove-Reg $p 'TcpAckFrequency'; Remove-Reg $p 'TCPNoDelay'`
     }
   },
   {
@@ -598,37 +653,34 @@ export const TWEAKS: TweakDef[] = [
     category: 'network',
     title: 'Turn off network adapter power saving',
     description:
-      'Disables Energy-Efficient Ethernet, Green Ethernet and "allow the computer to turn off this device" on connected adapters. Prevents link micro-sleeps that show up as ping spikes.',
+      'Disables Energy-Efficient Ethernet, Green Ethernet, driver power saving and "allow the computer to turn off this device" on the adapter you are connected through. Prevents link micro-sleeps that show up as ping spikes.',
     impact: 2,
     risk: 'safe',
     reboot: true,
-    applicable: String.raw`return (@(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up').Count -gt 0)`,
+    applicable: String.raw`return ($null -ne (Get-PrimaryAdapter))`,
     script: {
       check: String.raw`
         $keys = @('*EEE','EEELinkAdvertisement','AdvancedEEE','EnableGreenEthernet','GreenEthernet','PowerSavingMode','ULPMode')
-        $ads = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')
-        if ($ads.Count -eq 0) { return $false }
-        foreach ($a in $ads) {
-          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
-            if ("$($p.RegistryValue)" -ne '0') { return $false }
-          }
-          if (Test-AdapterMaySleep $a) { return $false }
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
+        foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+          if ("$($p.RegistryValue)" -ne '0') { return $false }
         }
-        return $true`,
+        return -not (Test-AdapterMaySleep $a)`,
       apply: String.raw`
         $keys = @('*EEE','EEELinkAdvertisement','AdvancedEEE','EnableGreenEthernet','GreenEthernet','PowerSavingMode','ULPMode')
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
         $saved = @()
-        foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
-          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
-            $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = "$($p.RegistryValue)" }
-            Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction SilentlyContinue
-          }
-          $k = Get-AdapterDriverKey $a
-          if ($k -and (Test-AdapterMaySleep $a)) {
-            $prev = (Get-ItemProperty -LiteralPath $k -Name PnPCapabilities -ErrorAction SilentlyContinue).PnPCapabilities
-            $saved += @{ adapter = $a.Name; key = '@pm'; path = $k; value = $prev }
-            Set-ItemProperty -LiteralPath $k -Name PnPCapabilities -Value ([int](([uint32]$prev) -bor 0x18)) -Type DWord -ErrorAction Stop
-          }
+        foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+          $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = "$($p.RegistryValue)" }
+          Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction SilentlyContinue
+        }
+        $k = Get-AdapterDriverKey $a
+        if ($k -and (Test-AdapterMaySleep $a)) {
+          $prev = (Get-ItemProperty -LiteralPath $k -Name PnPCapabilities -ErrorAction SilentlyContinue).PnPCapabilities
+          $saved += @{ adapter = $a.Name; key = '@pm'; path = $k; value = $prev }
+          Set-ItemProperty -LiteralPath $k -Name PnPCapabilities -Value ([int](([uint32]$prev) -bor 0x18)) -Type DWord -ErrorAction Stop
         }
         return @{ items = $saved }`,
       revert: String.raw`
@@ -646,40 +698,39 @@ export const TWEAKS: TweakDef[] = [
   {
     id: 'net.niclatency',
     category: 'network',
-    title: 'Low-latency adapter settings',
+    title: 'Low-latency Ethernet settings',
     description:
-      'Turns off interrupt moderation, flow control and large send offload on wired adapters, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping.',
+      'Turns off interrupt moderation, flow control and large send offload on your wired adapter, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping. Only offered while you are on a cable.',
     impact: 2,
     risk: 'moderate',
     reboot: true,
     applicable: String.raw`
+      $a = Get-PrimaryAdapter
+      if (-not $a -or "$($a.PhysicalMediaType)" -notmatch '802\.3') { return $false }
       $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
-      foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
-        if (@(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword }).Count -gt 0) { return $true }
-      }
-      return $false`,
+      return (@(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword }).Count -gt 0)`,
     script: {
       check: String.raw`
         $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
         $seen = 0
-        foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
-          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
-            $seen++
-            if ("$($p.RegistryValue)" -ne '0') { return $false }
-          }
+        foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+          $seen++
+          if ("$($p.RegistryValue)" -ne '0') { return $false }
         }
         return ($seen -gt 0)`,
       apply: String.raw`
         $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
         $saved = @()
         try {
-          foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
-            foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
-              $v = "$($p.RegistryValue)"
-              if ($v -eq '0') { continue }
-              Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction Stop
-              $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = $v }
-            }
+          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+            $v = "$($p.RegistryValue)"
+            if ($v -eq '0') { continue }
+            Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue '0' -NoRestart -ErrorAction Stop
+            $saved += @{ adapter = $a.Name; key = $p.RegistryKeyword; value = $v }
           }
         } catch {
           foreach ($i in $saved) { Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue }
@@ -690,11 +741,11 @@ export const TWEAKS: TweakDef[] = [
         if ($null -eq $State) {
           # No backup: drivers ship with all of these on.
           $keys = @('*InterruptModeration','*FlowControl','*LsoV2IPv4','*LsoV2IPv6')
-          foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')) {
-            foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
-              $def = "$($p.DefaultRegistryValue)"
-              if ($def) { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue $def -NoRestart -ErrorAction SilentlyContinue }
-            }
+          $a = Get-PrimaryAdapter
+          if (-not $a) { return }
+          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+            $def = "$($p.DefaultRegistryValue)"
+            if ($def) { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue $def -NoRestart -ErrorAction SilentlyContinue }
           }
           return
         }
@@ -702,39 +753,108 @@ export const TWEAKS: TweakDef[] = [
     }
   },
   {
+    id: 'net.wifi',
+    category: 'network',
+    title: 'Low-latency Wi-Fi settings',
+    description:
+      'Sets the Wi-Fi driver to roam as little as possible, prefer 5 GHz, and stop power saving, packet coalescing and MIMO power save. Background roaming scans are the usual cause of a ping spike every minute or so on Wi-Fi. Wi-Fi reconnects once, for a few seconds, when this changes. Only offered while you are on Wi-Fi.',
+    impact: 3,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`
+      $a = Get-PrimaryAdapter
+      if (-not $a -or "$($a.PhysicalMediaType)" -notmatch '802\.11') { return $false }
+      return (@(Get-WifiTuning $a).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
+        $t = @(Get-WifiTuning $a)
+        if ($t.Count -eq 0) { return $false }
+        foreach ($x in $t) { if ($x.current -ne $x.want) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
+        $saved = @()
+        try {
+          foreach ($x in @(Get-WifiTuning $a)) {
+            if ($x.current -eq $x.want) { continue }
+            Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $x.key -RegistryValue $x.want -NoRestart -ErrorAction Stop
+            $saved += @{ adapter = $a.Name; key = $x.key; value = $x.current }
+          }
+        } catch {
+          foreach ($i in $saved) { Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue }
+          throw
+        }
+        # The driver picks the new values up when the adapter restarts; this drops Wi-Fi for a few seconds.
+        if ($saved.Count -gt 0) { Restart-AdapterAndWait $a.Name }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $names = @()
+        if ($null -eq $State) {
+          $a = Get-PrimaryAdapter
+          if (-not $a) { return }
+          foreach ($x in @(Get-WifiTuning $a)) {
+            $p = Get-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $x.key -ErrorAction SilentlyContinue
+            $def = "$($p.DefaultRegistryValue)"
+            if ($def) { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $x.key -RegistryValue $def -NoRestart -ErrorAction SilentlyContinue; $names += $a.Name }
+          }
+        } else {
+          foreach ($i in @($State.items)) {
+            Set-NetAdapterAdvancedProperty -Name $i.adapter -RegistryKeyword $i.key -RegistryValue $i.value -NoRestart -ErrorAction SilentlyContinue
+            $names += $i.adapter
+          }
+        }
+        foreach ($n in @($names | Select-Object -Unique)) {
+          if (Get-NetAdapter -Name $n -ErrorAction SilentlyContinue) { Restart-AdapterAndWait $n }
+        }`
+    }
+  },
+  {
+    id: 'net.wifipower',
+    category: 'network',
+    title: 'Wi-Fi at maximum performance',
+    description:
+      'Sets "Wireless Adapter Settings" on your current power plan to Maximum Performance, so Windows never asks the Wi-Fi card to doze between packets. Only offered while you are on Wi-Fi.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`
+      if ((Get-ConnectionType) -ne 'wifi') { return $false }
+      return ($null -ne (Get-PowerValue 'SCHEME_CURRENT' '${WIFI_SUB}' '${WIFI_POWER}'))`,
+    script: currentPlanSetting(WIFI_SUB, WIFI_POWER, 0)
+  },
+  {
     id: 'net.dns',
     category: 'network',
     title: 'Use Cloudflare DNS',
     description:
-      'Points connected adapters at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.',
+      'Points the connection you are using at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.',
     impact: 1,
     risk: 'safe',
     reboot: false,
+    applicable: String.raw`return ($null -ne (Get-PrimaryAdapter))`,
     script: {
       check: String.raw`
-        $ads = @(Get-ActiveAdapters)
-        if ($ads.Count -eq 0) { return $false }
-        foreach ($a in $ads) {
-          $s = @((Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
-          if ($s.Count -eq 0 -or $s[0] -ne '1.1.1.1') { return $false }
-        }
-        return $true`,
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
+        $s = @((Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses)
+        return ($s.Count -gt 0 -and $s[0] -eq '1.1.1.1')`,
       apply: String.raw`
-        $saved = @()
-        $ads = @(Get-ActiveAdapters)
-        if ($ads.Count -eq 0) { throw 'No connected network adapter found' }
-        foreach ($a in $ads) {
-          $g = $a.NetAdapter.InterfaceGuid
-          $v4 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" 'NameServer'
-          $v6 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$g" 'NameServer'
-          $saved += @{ index = $a.InterfaceIndex; v4 = $(if ($v4.exists) { [string]$v4.value } else { '' }); v6 = $(if ($v6.exists) { [string]$v6.value } else { '' }) }
-          Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses @('1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001') -ErrorAction Stop
-        }
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
+        $g = $a.InterfaceGuid
+        $v4 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" 'NameServer'
+        $v6 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$g" 'NameServer'
+        $saved = @(@{ index = $a.InterfaceIndex; v4 = $(if ($v4.exists) { [string]$v4.value } else { '' }); v6 = $(if ($v6.exists) { [string]$v6.value } else { '' }) })
+        Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses @('1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001') -ErrorAction Stop
         Clear-DnsClientCache -ErrorAction SilentlyContinue
         return @{ items = $saved }`,
       revert: String.raw`
         $items = @()
-        if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-ActiveAdapters | ForEach-Object { @{ index = $_.InterfaceIndex; v4 = ''; v6 = '' } }) }
+        if ($null -ne $State) { $items = @($State.items) }
+        else { $a = Get-PrimaryAdapter; if ($a) { $items = @(@{ index = $a.InterfaceIndex; v4 = ''; v6 = '' }) } }
         foreach ($i in $items) {
           $list = @(([string]$i.v4 + ',' + [string]$i.v6) -split '[,\s]+' | Where-Object { $_ })
           if ($list.Count -eq 0) { Set-DnsClientServerAddress -InterfaceIndex $i.index -ResetServerAddresses -ErrorAction SilentlyContinue }

@@ -16,6 +16,35 @@ export interface BackupStore {
   delete(id: string): void
 }
 
+const ITEM_KEYS = ['adapter', 'key', 'path', 'index', 'name'] as const
+
+function itemId(i: unknown): string {
+  if (!i || typeof i !== 'object') return JSON.stringify(i)
+  const o = i as Record<string, unknown>
+  return JSON.stringify(ITEM_KEYS.map((k) => o[k] ?? null))
+}
+
+function asList(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : v == null ? [] : [v]
+}
+
+/**
+ * Combines a stored backup with the one from a later apply. The stored values win: they are from
+ * before Tachyon changed anything. Script tweaks that save per-device items (adapters, DNS,
+ * USB devices) also gain the items the stored backup has never seen, such as a second adapter
+ * after switching from Wi-Fi to a cable, so turning the tweak off restores both.
+ */
+export function mergeBackup(stored: Backup, next: Backup): Backup {
+  const a = stored.script as { items?: unknown } | null | undefined
+  const b = next.script as { items?: unknown } | null | undefined
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object' || !('items' in a) || !('items' in b)) return stored
+  const old = asList(a.items)
+  const seen = new Set(old.map(itemId))
+  const added = asList(b.items).filter((i) => !seen.has(itemId(i)))
+  if (added.length === 0) return stored
+  return { ...stored, script: { ...a, items: [...old, ...added] } }
+}
+
 /** PowerShell that evaluates to one of applied/off/partial/unsupported for a tweak. */
 export function compileCheck(t: TweakDef): string {
   const parts: string[] = []
@@ -144,7 +173,8 @@ export class TweakEngine {
         backup = { at: Date.now(), reg: st?.reg ?? [], svc: st?.svc ?? [], script: st?.script ?? null }
       }
       // Keep the oldest backup: it holds the values from before Tachyon touched anything.
-      if (!this.backups.get(id)) this.backups.set(id, backup)
+      const stored = this.backups.get(id)
+      this.backups.set(id, stored ? mergeBackup(stored, backup) : backup)
       t.after?.apply?.()
       return { id, ok: true, state: await this.status(id) }
     } catch (e) {

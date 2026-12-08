@@ -107,7 +107,7 @@ export interface TachyonApi {
   restartPc(): Promise<void>
 }
 
-export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate' | 'netmon'
+export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate' | 'netmon' | 'connection'
 
 export const API_METHODS: (keyof TachyonApi)[] = [
   'systemInfo',

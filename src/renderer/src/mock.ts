@@ -16,8 +16,8 @@ import type {
   TweakView,
   UpdateState
 } from '@shared/types'
-import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, PRESETS } from '@shared/catalog-meta'
-import type { BloatView, CheckItem, MatchPing, NetRegion, NetworkState, RegionResult } from '@shared/types'
+import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, CONNECTION_ONLY, PRESETS } from '@shared/catalog-meta'
+import type { BloatView, CheckItem, ConnectionInfo, MatchPing, NetRegion, NetworkState, RegionResult } from '@shared/types'
 import meta from './mock-tweaks.json'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -26,9 +26,21 @@ export function createMockBridge(): Bridge {
   const listeners = new Map<ApiEvent, Set<(p: unknown) => void>>()
   const emit = (e: ApiEvent, p: unknown): void => listeners.get(e)?.forEach((cb) => cb(p))
 
+  // Preview the Wi-Fi layout with ?conn=wifi.
+  const onWifi = typeof location !== 'undefined' && new URLSearchParams(location.search).get('conn') === 'wifi'
+  const connection: ConnectionInfo = onWifi
+    ? { type: 'wifi', name: 'Wi-Fi', description: 'Intel(R) Wi-Fi 6E AX211 160MHz', linkSpeed: '864.6 Mbps', ssid: 'Home', signal: 54, channel: 6, radio: '802.11ax', rxMbps: 864.6, txMbps: 720 }
+    : { type: 'ethernet', name: 'Ethernet', description: 'Intel(R) Ethernet Controller (3) I225-V', linkSpeed: '2.5 Gbps' }
+  const otherConn = onWifi ? CONNECTION_ONLY.ethernet : CONNECTION_ONLY.wifi
   const applied = new Set(PRESETS[0].tweaks.slice(0, 22))
   const state = (t: TweakMeta): TweakState =>
-    t.id === 'graphics.nvidia' || t.id === 'graphics.nvtelemetry' ? 'unsupported' : t.id === 'net.tcp' ? 'partial' : applied.has(t.id) ? 'applied' : 'off'
+    t.id === 'graphics.nvidia' || t.id === 'graphics.nvtelemetry' || otherConn.includes(t.id)
+      ? 'unsupported'
+      : t.id === 'net.tcp'
+        ? 'partial'
+        : applied.has(t.id)
+          ? 'applied'
+          : 'off'
   const views = (): TweakView[] => (meta as TweakMeta[]).map((t) => ({ ...t, state: state(t), hasBackup: applied.has(t.id) }))
 
   let settings: AppSettings = { ...DEFAULT_SETTINGS }
@@ -88,7 +100,7 @@ export function createMockBridge(): Bridge {
     ['au', 'Oceania', 'Sydney', 0]
   ].map(([id, title, area]) => ({ id: id as string, title: title as string, area: area as string, host: `dynamodb.${id}.example` }))
   const regionPing: Record<string, number> = { 'us-east': 92, 'us-central': 101, 'us-west': 148, 'eu-west': 24, uk: 14, 'eu-fr': 19, 'eu-central': 21, 'eu-north': 38, me: 112, sg: 171, jp: 228, au: 0 }
-  let netState: NetworkState = {}
+  let netState: NetworkState = { connection }
   let monitor: ReturnType<typeof setInterval> | null = null
   const matches: MatchPing[] = [
     { at: Date.now() - 2 * 3_600_000, game: 'Counter-Strike 2', target: 'dynamodb.uk.example', minutes: 41, sent: 2460, received: 2458, loss: 0.1, min: 13, avg: 15.2, max: 61, jitter: 1.1, spikes: 2 },
@@ -105,7 +117,20 @@ export function createMockBridge(): Bridge {
     { id: 'memory:xmp', title: 'Memory runs at 4800 MT/s, the safe default for DDR5', status: 'warn', detail: 'Most gaming DDR5 kits are rated faster (often 6000), but run at the default until you turn on XMP or EXPO in the BIOS.' },
     { id: 'gpu', title: 'AMD Radeon RX 7900 XT driver is 8 months old', status: 'warn', detail: 'New drivers carry fixes and performance work for recent games.', fix: { kind: 'link', label: 'Get the latest driver', url: 'https://www.amd.com/en/support/download/drivers.html' } },
     { id: 'hvci', title: 'Memory Integrity is on', status: 'info', detail: 'Memory Integrity (HVCI) protects the kernel from bad drivers, but can lower game performance.', fix: { kind: 'page', label: 'Review in Optimize', page: 'optimize', focus: 'latency' } },
-    { id: 'net:wifi', title: 'You are on Wi-Fi', status: 'info', detail: 'A cable gives steadier ping.', fix: { kind: 'page', label: 'Check my connection', page: 'network' } },
+    {
+      id: 'pad:tweaks',
+      title: '2 controller settings get in the way',
+      status: 'warn',
+      detail: 'Windows may turn off USB and Bluetooth devices to save power, which drops or delays controllers. Swift Pair keeps the Bluetooth radio scanning for new devices.',
+      fix: { kind: 'tweaks', label: 'Fix controller settings', ids: ['input.usbpower', 'input.swiftpair'] }
+    },
+    {
+      id: 'pad:bluetooth',
+      title: 'Xbox Wireless Controller is connected over Bluetooth',
+      status: 'info',
+      detail: "Bluetooth usually adds a few milliseconds of input delay. A USB cable, or the maker's own wireless adapter, is quicker and steadier for competitive play."
+    },
+    { id: 'net:link', title: 'You are on a cable', status: 'ok', detail: 'Ethernet at 2.5 Gbps. Wi-Fi-only changes stay off while you are wired.' },
     { id: 'disk:space', title: '412 GB free on the system drive', status: 'ok', detail: 'Plenty of room for updates, the page file and shader caches.' },
     { id: 'tweaks:key', title: 'Key gaming changes are on', status: 'ok', detail: 'Power plan, GPU scheduling, Windows Game Mode and background recording are set for games.' }
   ]
@@ -320,11 +345,11 @@ export function createMockBridge(): Bridge {
     networkState: async () => netState,
     useDns: async (id) => {
       await wait(600)
-      return (netState = { dnsProvider: id })
+      return (netState = { dnsProvider: id, connection })
     },
     restoreDns: async () => {
       await wait(500)
-      return (netState = {})
+      return (netState = { connection })
     },
     bufferbloatTest: async () => {
       await wait(2500)

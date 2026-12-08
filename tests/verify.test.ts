@@ -63,6 +63,8 @@ describe('generated PowerShell', () => {
       { name: 'network restore DNS', code: NET_SCRIPTS.restoreDns({ items: [{ index: 3, v4: '1.1.1.1', v6: '' }] }) },
       { name: 'network restore DNS (no backup)', code: NET_SCRIPTS.restoreDns(undefined) },
       { name: 'network connections', code: NET_SCRIPTS.connections(1234) },
+      { name: 'network connection info', code: NET_SCRIPTS.connection },
+      { name: 'network primary adapter', code: NET_SCRIPTS.primaryId },
       { name: 'debloat remove', code: `$Match = ${match}; $Everyone = $true\n${REMOVE_SCRIPT}` },
       { name: 'debloat restore', code: `$Match = ${match}\n${RESTORE_SCRIPT}` },
       { name: 'game network priority on', code: `$Exe = 'C:\\Games\\game.exe'\n${QOS_ON}` },

@@ -11,7 +11,7 @@ import { request } from 'node:https'
 import { randomBytes } from 'node:crypto'
 import { promises as dnsp, lookup } from 'node:dns'
 import { EventEmitter } from 'node:events'
-import type { BloatTestPhase, BloatTestResult, DnsProvider, DnsResult, GameConnection, MonitorSample, NetRegion, PingSamples, RegionResult, TraceResult } from '@shared/types'
+import type { BloatTestPhase, BloatTestResult, ConnectionInfo, DnsProvider, DnsResult, GameConnection, MonitorSample, NetRegion, PingSamples, RegionResult, TraceResult } from '@shared/types'
 import { gradeBloat, isPrivateIp, median, pingStats } from '@shared/netstats'
 import { ps, psq } from './ps'
 
@@ -291,30 +291,29 @@ export const PS = {
     $ping.Dispose()
     return @{ address = $ip.ToString(); reached = $reached; hops = $hops }`,
   currentDns: String.raw`
-    $out = @()
-    foreach ($a in @(Get-ActiveAdapters)) {
-      $out += @((Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ErrorAction SilentlyContinue).ServerAddresses)
-    }
-    return ,@($out | Select-Object -Unique)`,
+    $a = Get-PrimaryAdapter
+    if (-not $a) { return ,@() }
+    return ,@(@((Get-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ErrorAction SilentlyContinue).ServerAddresses) | Select-Object -Unique)`,
+  connection: 'return Get-ConnectionInfo',
+  /** Changes whenever Windows starts routing through a different adapter. */
+  primaryId: String.raw`$a = Get-PrimaryAdapter; if ($a) { return "$($a.InterfaceGuid)" } else { return '' }`,
   setDns: (servers: string[]): string =>
     String.raw`
-    $saved = @()
-    $ads = @(Get-ActiveAdapters)
-    if ($ads.Count -eq 0) { throw 'No connected network adapter found' }
-    foreach ($a in $ads) {
-      $g = $a.NetAdapter.InterfaceGuid
-      $v4 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" 'NameServer'
-      $v6 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$g" 'NameServer'
-      $saved += @{ index = $a.InterfaceIndex; v4 = $(if ($v4.exists) { [string]$v4.value } else { '' }); v6 = $(if ($v6.exists) { [string]$v6.value } else { '' }) }
-      Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses ${psq(servers)} -ErrorAction Stop
-    }
+    $a = Get-PrimaryAdapter
+    if (-not $a) { throw 'No connected network adapter found' }
+    $g = $a.InterfaceGuid
+    $v4 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\$g" 'NameServer'
+    $v6 = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces\$g" 'NameServer'
+    $saved = @(@{ index = $a.InterfaceIndex; v4 = $(if ($v4.exists) { [string]$v4.value } else { '' }); v6 = $(if ($v6.exists) { [string]$v6.value } else { '' }) })
+    Set-DnsClientServerAddress -InterfaceIndex $a.InterfaceIndex -ServerAddresses ${psq(servers)} -ErrorAction Stop
     Clear-DnsClientCache -ErrorAction SilentlyContinue
     return @{ items = $saved }`,
   restoreDns: (backup: DnsBackup | undefined): string =>
     String.raw`
     $State = ${backup ? psq(backup) : '$null'}
     $items = @()
-    if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-ActiveAdapters | ForEach-Object { @{ index = $_.InterfaceIndex; v4 = ''; v6 = '' } }) }
+    if ($null -ne $State) { $items = @($State.items) }
+    else { $a = Get-PrimaryAdapter; if ($a) { $items = @(@{ index = $a.InterfaceIndex; v4 = ''; v6 = '' }) } }
     foreach ($i in $items) {
       $list = @(([string]$i.v4 + ',' + [string]$i.v6) -split '[,\s]+' | Where-Object { $_ })
       if ($list.Count -eq 0) { Set-DnsClientServerAddress -InterfaceIndex $i.index -ResetServerAddresses -ErrorAction SilentlyContinue }
@@ -392,6 +391,14 @@ export async function benchmarkDns(currentServers: string[]): Promise<DnsResult[
 export async function currentDnsServers(): Promise<string[]> {
   const r = await ps.run<string[] | string | null>(PS.currentDns)
   return Array.isArray(r) ? r : r ? [r] : []
+}
+
+export async function connectionInfo(): Promise<ConnectionInfo> {
+  return ps.run<ConnectionInfo>(PS.connection, 30_000)
+}
+
+export async function primaryAdapterId(): Promise<string> {
+  return (await ps.run<string>(PS.primaryId, 30_000)) ?? ''
 }
 
 export interface DnsBackup {

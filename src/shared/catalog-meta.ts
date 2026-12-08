@@ -31,11 +31,14 @@ const RECOMMENDED = [
   'graphics.nvtelemetry',
   'input.mouseaccel',
   'input.stickykeys',
+  'input.usbpower',
   'net.nagle',
   'net.throttle',
   'net.tcp',
   'net.qos',
   'net.do',
+  'net.wifi',
+  'net.wifipower',
   'memory.lastaccess',
   'privacy.telemetry',
   'privacy.adid',
@@ -66,6 +69,7 @@ const COMPETITIVE = [
   'graphics.ulps',
   'graphics.nvidia',
   'input.keyboard',
+  'input.swiftpair',
   'net.nicpower',
   'net.niclatency',
   'memory.pagingexec',
@@ -103,7 +107,13 @@ export const DEBLOAT_TWEAKS = [
 ]
 
 /** The connection changes, in the order the Network page lists them. */
-export const NETWORK_TWEAKS = ['net.nagle', 'net.throttle', 'net.tcp', 'net.qos', 'net.do', 'net.nicpower', 'net.niclatency', 'net.dns']
+export const NETWORK_TWEAKS = ['net.nagle', 'net.throttle', 'net.tcp', 'net.qos', 'net.do', 'net.nicpower', 'net.niclatency', 'net.wifi', 'net.wifipower', 'net.dns']
+
+/** Changes that only apply on one kind of connection. The other kind's are hidden on the Network page. */
+export const CONNECTION_ONLY: Record<'ethernet' | 'wifi', string[]> = {
+  ethernet: ['net.niclatency'],
+  wifi: ['net.wifi', 'net.wifipower']
+}
 
 export const PRESETS: PresetDef[] = [
   {

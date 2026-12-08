@@ -14,7 +14,7 @@ No subscription, no premium tier, no account, no telemetry. Every feature is in 
 
 ## What it does
 
-### Optimize: 68 reversible changes in 11 categories
+### Optimize: 72 reversible changes in 11 categories
 
 Tachyon reads the current value of everything it touches and backs it up before changing it. Turning a change off restores the exact value you had, not a guessed default. It can also create a System Restore point first.
 
@@ -23,8 +23,8 @@ Tachyon reads the current value of everything it touches and backs it up before 
 | Power | Tachyon performance power plan, no power throttling, unparked CPU cores, USB selective suspend off, PCIe link power saving off, Fast Startup off, hibernation off |
 | Latency | Foreground scheduler priority, less CPU reserved for background multimedia, top multimedia priority for games, Windows Game Mode, global timer resolution, dynamic tick off, HPET not forced, Memory Integrity off (advanced) |
 | Graphics | Hardware-accelerated GPU scheduling, windowed game optimizations, background recording off, Game Bar overlay off, fullscreen optimizations off, MSI mode for the GPU, AMD ULPS off, NVIDIA performance profile, NVIDIA telemetry off |
-| Input | Mouse acceleration off, fastest key repeat, no Sticky Keys pop-ups |
-| Network | Nagle's algorithm off, network throttling off, TCP stack tuning, adapter power saving off, low-latency adapter settings (interrupt moderation, flow control and large send offload off), Cloudflare DNS, reserved QoS bandwidth released, no peer-to-peer update sharing |
+| Input | Mouse acceleration off, fastest key repeat, no Sticky Keys pop-ups, controllers and USB devices kept awake, no Bluetooth pairing scans |
+| Network | Nagle's algorithm off, network throttling off, TCP stack tuning, adapter power saving off, low-latency Ethernet settings (interrupt moderation, flow control and large send offload off), low-latency Wi-Fi settings (minimal roaming, 5 GHz preferred, no power saving or packet coalescing), Wi-Fi at maximum performance, Cloudflare DNS, reserved QoS bandwidth released, no peer-to-peer update sharing |
 | Memory & storage | Kernel kept in RAM, memory compression off, no last-access timestamps, no 8.3 file names |
 | Services | SysMain off, search indexing off, print spooler off, rarely used services off |
 | Privacy & background | Minimal telemetry, advertising ID off, activity history off, local-only Start search, no tips or silent app installs, no background Store apps, Copilot off, Recall off, Widgets off, Edge not running in the background, error report uploads off, no feedback requests |
@@ -34,6 +34,8 @@ Tachyon reads the current value of everything it touches and backs it up before 
 
 Changes that only fit some PCs are marked Situational or Advanced, and ones Windows needs a restart for are marked too. Hardware-specific changes (NVIDIA, AMD) only show as available on PCs that have that hardware.
 
+Network adapter changes follow the connection Windows actually sends your traffic through. On a cable, Tachyon tunes the Ethernet adapter and leaves the Wi-Fi card alone, and the Wi-Fi changes are hidden; on Wi-Fi it is the other way round. If you switch connections, Tachyon notices within 30 seconds. Turning a change on again then also tunes the new adapter, and turning it off puts back the original values of both.
+
 ### Checkup
 
 Scans for the setup mistakes that cost the most frames and milliseconds, and fixes what can be fixed from Windows:
@@ -41,13 +43,16 @@ Scans for the setup mistakes that cost the most frames and milliseconds, and fix
 - Monitors running below their top refresh rate, with a one-click switch (a 144 Hz monitor left at 60 Hz is the most common one).
 - Memory running at its default speed because XMP or EXPO is off, and single-stick memory running in single channel.
 - GPU drivers more than six months old, with a link to the NVIDIA, AMD or Intel download page.
-- Memory Integrity on, Windows on a hard drive, a nearly full system drive, a pending restart, Wi-Fi instead of a cable, too many startup apps, and key gaming changes still off.
-- A mouse polling rate tester.
+- Memory Integrity on, Windows on a hard drive, a nearly full system drive, a pending restart, too many startup apps, and key gaming changes still off.
+- Your connection: Wi-Fi instead of a cable, a weak Wi-Fi signal, Wi-Fi on the crowded 2.4 GHz band, a Wi-Fi driver set for battery life, and a cable link stuck at 100 Mbps.
+- Controllers: Bluetooth instead of a cable or the maker's adapter, and USB power saving or pairing scans that drop or delay them.
+- A mouse polling rate tester, and a controller check that shows both sticks and triggers live, measures stick drift, and suggests an in-game dead zone.
 
 ### Network
 
 Find out where your ping comes from and cut the delay this PC adds.
 
+- **Your connection:** shows whether you are on a cable or Wi-Fi, the adapter and link speed, and on Wi-Fi the network, signal strength, band and channel.
 - **Game region test:** times a connection to cloud data centers in 19 regions, where most online games host their servers, and grades each on ping, jitter and packet loss.
 - **Live connection:** watch ping, jitter and loss once a second while you play, against a region, any server, or the servers your running game is connected to.
 - **Route check:** traces the path hop by hop and tells you whether the delay comes from your Wi-Fi or router, your ISP, or the distance to the server.

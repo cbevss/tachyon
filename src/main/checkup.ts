@@ -132,10 +132,17 @@ $vol = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'
 $reboot = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
   (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
 
-$wifi = $false; $eth = $false
-foreach ($a in @(Get-ActiveAdapters)) {
-  $pm = "$($a.NetAdapter.PhysicalMediaType)"
-  if ($pm -match '802\.11') { $wifi = $true } elseif ($pm -match '802\.3') { $eth = $true }
+$conn = Get-ConnectionInfo
+
+# Game controllers. One controller often shows up as several devices (a Bluetooth link plus a HID
+# game controller), which is fine: the findings only need names and whether Bluetooth is in use.
+$controllers = @()
+foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object {
+  "$($_.FriendlyName)" -match 'game controller|gamepad|Xbox.*Controller|Wireless Controller|DualSense|DualShock|Pro Controller|Joy-?Con|XINPUT|8BitDo' -and
+  "$($_.FriendlyName)" -notmatch 'Host Controller|xHCI|Radio|Enumerator|Adapter|Receiver'
+})) {
+  $id = "$($d.InstanceId)"
+  $controllers += ,@{ name = [string]$d.FriendlyName; bluetooth = ($id -match '^BTH|00001124|00001812') }
 }
 
 $os = Get-CimInstance Win32_OperatingSystem
@@ -144,7 +151,7 @@ return @{
   systemDiskType = $diskType
   systemFreeGb = $(if ($vol) { [math]::Round([int64]$vol.FreeSpace / 1GB, 1) } else { 0 })
   systemSizeGb = $(if ($vol) { [math]::Round([int64]$vol.Size / 1GB, 1) } else { 0 })
-  rebootPending = [bool]$reboot; wifi = $wifi; ethernet = $eth; startupEnabled = 0
+  rebootPending = [bool]$reboot; connection = $conn; controllers = $controllers; startupEnabled = 0
   uptimeDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
 }`
 
@@ -156,7 +163,7 @@ const arr = <T>(v: T[] | T | null | undefined): T[] => (Array.isArray(v) ? v : v
 
 export async function collectFacts(): Promise<CheckupFacts> {
   const r = await ps.run<CheckupFacts>(FACTS_SCRIPT, 120_000)
-  return { ...r, displays: arr(r.displays), memory: arr(r.memory), gpus: arr(r.gpus) }
+  return { ...r, displays: arr(r.displays), memory: arr(r.memory), gpus: arr(r.gpus), controllers: arr(r.controllers), connection: r.connection ?? { type: 'none', name: '', description: '', linkSpeed: '' } }
 }
 
 export async function setRefreshRate(device: string, hz: number): Promise<void> {
@@ -171,6 +178,14 @@ const DRIVER_PAGES = {
   intel: 'https://www.intel.com/content/www/us/en/support/detect.html'
 }
 export const EXTERNAL_PAGES = Object.values(DRIVER_PAGES)
+
+/** "1 Gbps" or "100 Mbps" as megabits per second; 0 when unreadable. */
+export function parseLinkSpeed(s: string): number {
+  const m = /([\d.]+)\s*([kmg])bps/i.exec(s ?? '')
+  if (!m) return 0
+  const n = parseFloat(m[1])
+  return m[2].toLowerCase() === 'g' ? n * 1000 : m[2].toLowerCase() === 'k' ? n / 1000 : n
+}
 
 /** Days between two dates. */
 const daysBetween = (a: Date, b: Date): number => Math.floor((b.getTime() - a.getTime()) / 86_400_000)
@@ -286,14 +301,87 @@ export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sy
   }
 
   /* Network */
-  if (f.wifi && !f.ethernet) {
+  const c = f.connection
+  const tweakOff = (id: string): boolean => tweaks[id] === 'off' || tweaks[id] === 'partial'
+  if (c.type === 'wifi') {
+    const where = c.ssid ? ` (${c.ssid})` : ''
     out.push({
       id: 'net:wifi',
-      title: 'You are on Wi-Fi',
+      title: `You are on Wi-Fi${where}`,
       status: 'info',
       detail: 'Wi-Fi adds a few milliseconds and, worse, random spikes when neighbours or other devices are busy. A cable, or a powerline adapter if the router is far away, gives steadier ping.',
       fix: { kind: 'page', label: 'Check my connection', page: 'network' }
     })
+    if (c.signal !== undefined && c.signal < 60) {
+      out.push({
+        id: 'net:signal',
+        title: `Wi-Fi signal is weak (${c.signal}%)`,
+        status: 'warn',
+        detail: 'A weak signal means retransmissions, and each one is a lag spike. Move closer to the router or clear what is between you (walls, floors, metal), or use a cable.'
+      })
+    }
+    if (c.channel !== undefined && c.channel <= 14) {
+      out.push({
+        id: 'net:band',
+        title: `Wi-Fi is on 2.4 GHz (channel ${c.channel})`,
+        status: 'info',
+        detail: '2.4 GHz is shared with neighbours, Bluetooth and microwaves, so it is slower and spikier. If your router has a 5 GHz (or 6 GHz) network, connect to that one; Tachyon also tells the driver to prefer 5 GHz.'
+      })
+    }
+    const wifiOff = ['net.wifi', 'net.wifipower'].filter(tweakOff)
+    if (wifiOff.length) {
+      out.push({
+        id: 'net:wifitweaks',
+        title: 'Wi-Fi is set for battery life, not latency',
+        status: 'warn',
+        detail: 'Your Wi-Fi driver is allowed to roam, scan and doze between packets. Each of those can freeze traffic for a moment, which shows up as a ping spike.',
+        fix: { kind: 'tweaks', label: 'Tune Wi-Fi for games', ids: wifiOff }
+      })
+    }
+  } else if (c.type === 'ethernet') {
+    const mbps = parseLinkSpeed(c.linkSpeed)
+    if (mbps > 0 && mbps < 1000) {
+      out.push({
+        id: 'net:link',
+        title: `Your cable connection runs at ${c.linkSpeed}`,
+        status: 'info',
+        detail: 'Most network ports and routers do 1 Gbps. A link stuck at 100 Mbps usually means a damaged cable or one with only four wires; a new Cat 5e or Cat 6 cable fixes it. Ping is barely affected, but downloads and streaming are.'
+      })
+    } else {
+      out.push({ id: 'net:link', title: 'You are on a cable', status: 'ok', detail: `${c.name}${c.linkSpeed ? ` at ${c.linkSpeed}` : ''}. Wi-Fi-only changes stay off while you are wired.` })
+    }
+  }
+
+  /* Controllers */
+  if (f.controllers.length) {
+    const names = [...new Set(f.controllers.map((x) => x.name).filter((n) => !/^HID-compliant game controller$/i.test(n)))]
+    const label = names[0] ?? 'Your controller'
+    const bt = f.controllers.some((x) => x.bluetooth)
+    if (bt) {
+      out.push({
+        id: 'pad:bluetooth',
+        title: `${label} is connected over Bluetooth`,
+        status: 'info',
+        detail: 'Bluetooth usually adds a few milliseconds of input delay, and on Wi-Fi + Bluetooth combo cards it shares the radio with your network. A USB cable, or the maker\'s own wireless adapter, is quicker and steadier for competitive play.'
+      })
+    }
+    const padTweaks = [
+      { id: 'input.usbpower', why: 'Windows may turn off USB and Bluetooth devices to save power, which drops or delays controllers.' },
+      { id: 'power.usb', why: 'USB selective suspend puts idle ports to sleep.' },
+      ...(bt ? [{ id: 'input.swiftpair', why: 'Swift Pair keeps the Bluetooth radio scanning for new devices.' }] : []),
+      { id: 'graphics.gamebar', why: 'The Xbox button opens Game Bar over your game.' }
+    ].filter((t) => tweakOff(t.id))
+    if (padTweaks.length) {
+      out.push({
+        id: 'pad:tweaks',
+        title: `${padTweaks.length} controller ${padTweaks.length === 1 ? 'setting gets' : 'settings get'} in the way`,
+        status: 'warn',
+        detail: padTweaks.map((t) => t.why).join(' '),
+        fix: { kind: 'tweaks', label: 'Fix controller settings', ids: padTweaks.map((t) => t.id) }
+      })
+    } else {
+      out.push({ id: 'pad:tweaks', title: `${label} is set up for games`, status: 'ok', detail: 'USB power saving is off and the Xbox button does not open Game Bar. Use the tester below to check for stick drift.' })
+    }
   }
 
   /* Changes that matter most */

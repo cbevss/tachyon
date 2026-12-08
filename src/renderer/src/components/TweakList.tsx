@@ -1,4 +1,5 @@
 import type { TweakView } from '@shared/types'
+import { CONNECTION_ONLY } from '@shared/catalog-meta'
 import { useApp } from '../state'
 import { Impact, Toggle } from '../ui'
 
@@ -51,7 +52,11 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
           {t.risk === 'moderate' && <span className="tag">Situational</span>}
           {t.reboot && <span className="tag">Needs restart</span>}
           {t.state === 'partial' && <span className="tag accent">Partly on</span>}
-          {unsupported && <span className="tag">Not available on this PC</span>}
+          {unsupported && (
+            <span className="tag">
+              {CONNECTION_ONLY.wifi.includes(t.id) ? 'Only while on Wi-Fi' : CONNECTION_ONLY.ethernet.includes(t.id) ? 'Only while on a cable' : 'Not available on this PC'}
+            </span>
+          )}
         </div>
         <p className="tweak-desc">{t.description}</p>
         {t.error && <p className="tweak-error">{t.error}</p>}

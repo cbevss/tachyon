@@ -1,9 +1,10 @@
 // Checkup judging, bufferbloat grading and hotkey parsing. Pure logic: no PowerShell, no Windows.
 import { describe, expect, it } from 'vitest'
 import type { CheckupFacts } from '../src/shared/types'
-import { evaluate, setRefreshScript } from '../src/main/checkup'
+import { evaluate, parseLinkSpeed, setRefreshScript } from '../src/main/checkup'
 import { countSpikes, gradeBloat } from '../src/shared/netstats'
 import { toAccelerator } from '../src/shared/hotkeys'
+import { driftAdvice, stickMagnitude } from '../src/shared/gamepad'
 import { TWEAKS } from '../src/main/tweaks/catalog'
 
 const NOW = new Date('2026-12-08T12:00:00Z')
@@ -20,11 +21,12 @@ const healthy: CheckupFacts = {
   systemFreeGb: 400,
   systemSizeGb: 1000,
   rebootPending: false,
-  wifi: false,
-  ethernet: true,
+  connection: { type: 'ethernet', name: 'Ethernet', description: 'Intel(R) Ethernet Controller I225-V', linkSpeed: '2.5 Gbps' },
+  controllers: [],
   startupEnabled: 5,
   uptimeDays: 1
 }
+const WIFI: CheckupFacts['connection'] = { type: 'wifi', name: 'Wi-Fi', description: 'Intel(R) Wi-Fi 6E AX211', linkSpeed: '1.2 Gbps', ssid: 'Home', signal: 92, channel: 44 }
 const allOn = Object.fromEntries(TWEAKS.map((t) => [t.id, 'applied' as const]))
 const desktop = { isLaptop: false }
 
@@ -64,7 +66,7 @@ describe('checkup', () => {
   })
 
   it('covers storage, restarts, Wi-Fi and Memory Integrity', () => {
-    const f: CheckupFacts = { ...healthy, systemDiskType: 'HDD', systemFreeGb: 12, rebootPending: true, wifi: true, ethernet: false, hvci: true, startupEnabled: 20 }
+    const f: CheckupFacts = { ...healthy, systemDiskType: 'HDD', systemFreeGb: 12, rebootPending: true, connection: WIFI, hvci: true, startupEnabled: 20 }
     const items = evaluate(f, allOn, desktop, NOW)
     const by = (id: string): string | undefined => items.find((i) => i.id === id)?.status
     expect(by('disk:type')).toBe('warn')
@@ -79,9 +81,46 @@ describe('checkup', () => {
 
   it('every change a fix turns on exists', () => {
     const ids = new Set(TWEAKS.map((t) => t.id))
-    const f = { ...healthy, hvci: true }
-    for (const i of evaluate(f, {}, desktop, NOW)) if (i.fix?.kind === 'tweaks') for (const id of i.fix.ids) expect(ids.has(id), id).toBe(true)
+    const allOff = Object.fromEntries(TWEAKS.map((t) => [t.id, 'off' as const]))
+    const pads = [{ name: 'Xbox Wireless Controller', bluetooth: true }]
+    for (const f of [{ ...healthy, hvci: true, controllers: pads }, { ...healthy, connection: WIFI }]) {
+      const fixes = evaluate(f, allOff, desktop, NOW).flatMap((i) => (i.fix?.kind === 'tweaks' ? i.fix.ids : []))
+      expect(fixes.length).toBeGreaterThan(0)
+      for (const id of fixes) expect(ids.has(id), id).toBe(true)
+    }
     expect(ids.has('latency.hvci')).toBe(true)
+  })
+
+  it('judges the Wi-Fi link: weak signal, 2.4 GHz and untuned driver', () => {
+    const f = { ...healthy, connection: { ...WIFI, signal: 41, channel: 6 } }
+    const items = evaluate(f, { ...allOn, 'net.wifi': 'off', 'net.wifipower': 'unsupported' }, desktop, NOW)
+    const by = (id: string) => items.find((i) => i.id === id)
+    expect(by('net:signal')?.status).toBe('warn')
+    expect(by('net:band')?.status).toBe('info')
+    expect(by('net:wifitweaks')?.fix).toEqual({ kind: 'tweaks', label: 'Tune Wi-Fi for games', ids: ['net.wifi'] })
+    // A good 5 GHz link with everything tuned only gets the cable suggestion.
+    expect(evaluate({ ...healthy, connection: WIFI }, allOn, desktop, NOW).filter((i) => i.id.startsWith('net:')).map((i) => i.id)).toEqual(['net:wifi'])
+  })
+
+  it('spots a cable link stuck below gigabit', () => {
+    const slow = { ...healthy, connection: { ...healthy.connection, linkSpeed: '100 Mbps' } }
+    expect(evaluate(slow, allOn, desktop, NOW).find((i) => i.id === 'net:link')?.status).toBe('info')
+    expect(evaluate(healthy, allOn, desktop, NOW).find((i) => i.id === 'net:link')?.status).toBe('ok')
+    expect([parseLinkSpeed('1 Gbps'), parseLinkSpeed('2.5 Gbps'), parseLinkSpeed('100 Mbps'), parseLinkSpeed('')]).toEqual([1000, 2500, 100, 0])
+  })
+
+  it('advises on controllers: Bluetooth and power saving', () => {
+    const pads = [
+      { name: 'Xbox Wireless Controller', bluetooth: true },
+      { name: 'HID-compliant game controller', bluetooth: true }
+    ]
+    const items = evaluate({ ...healthy, controllers: pads }, { ...allOn, 'input.usbpower': 'off', 'input.swiftpair': 'off' }, desktop, NOW)
+    expect(items.find((i) => i.id === 'pad:bluetooth')?.title).toBe('Xbox Wireless Controller is connected over Bluetooth')
+    expect(items.find((i) => i.id === 'pad:tweaks')?.fix).toEqual({ kind: 'tweaks', label: 'Fix controller settings', ids: ['input.usbpower', 'input.swiftpair'] })
+    // Swift Pair only matters for Bluetooth pads.
+    const wired = evaluate({ ...healthy, controllers: [{ name: 'Controller (Xbox One For Windows)', bluetooth: false }] }, { ...allOn, 'input.swiftpair': 'off' }, desktop, NOW)
+    expect(wired.find((i) => i.id === 'pad:tweaks')?.status).toBe('ok')
+    expect(wired.find((i) => i.id === 'pad:bluetooth')).toBeUndefined()
   })
 
   it('quotes the display name it is given', () => {
@@ -111,5 +150,21 @@ describe('hotkeys', () => {
   it('refuses keys that would fire while typing', () => {
     expect(k('KeyG')).toBeNull()
     expect(k('ShiftLeft', { shiftKey: true })).toBeNull()
+  })
+})
+
+describe('controller drift', () => {
+  it('measures distance from centre, capped at full tilt', () => {
+    expect(stickMagnitude(0, 0)).toBe(0)
+    expect(stickMagnitude(0.03, -0.04)).toBeCloseTo(0.05)
+    expect(stickMagnitude(1, 1)).toBe(1)
+    expect(stickMagnitude()).toBe(0)
+  })
+  it('suggests a dead zone that clears the resting offset', () => {
+    expect(driftAdvice(0.01)).toMatchObject({ level: 'ok', offset: 1, deadzone: 4 })
+    expect(driftAdvice(0.08)).toMatchObject({ level: 'mild', offset: 8, deadzone: 11 })
+    expect(driftAdvice(0.25)).toMatchObject({ level: 'drift', offset: 25, deadzone: 30 })
+    expect(driftAdvice(0.9).text).toMatch(/Heavy stick drift/)
+    for (const o of [0, 0.05, 0.12, 0.4]) expect(driftAdvice(o).deadzone).toBeGreaterThan(driftAdvice(o).offset)
   })
 })

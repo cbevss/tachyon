@@ -634,7 +634,7 @@ const api: TachyonApi = {
   stopMonitor: async () => monitor.stop(),
   traceRoute: (target) => net.traceRoute(target),
   dnsBenchmark: async () => net.benchmarkDns(await net.currentDnsServers().catch(() => [])),
-  networkState: async () => ({ dnsProvider: store.network.get().dnsProvider }),
+  networkState: async () => ({ dnsProvider: store.network.get().dnsProvider, connection: await net.connectionInfo().catch(() => undefined) }),
   useDns: async (providerId) => {
     const p = net.DNS_PROVIDERS.find((x) => x.id === providerId)
     if (!p) throw new Error('Unknown DNS provider')
@@ -823,6 +823,32 @@ function createTray(): void {
   updateTray()
 }
 
+/* ---------------- Connection changes ---------------- */
+
+// Adapter tweaks follow the connection Windows routes through, so plugging in a cable or moving to
+// Wi-Fi changes which of them apply. Check every 30 s while the window is open, and re-read tweak
+// status when the connection moves.
+let primaryId: string | null = null
+function watchConnection(): void {
+  setInterval(() => {
+    if (!win?.isVisible() || gameMode.isActive()) return
+    void net
+      .primaryAdapterId()
+      .then(async (id) => {
+        const changed = primaryId !== null && id !== primaryId
+        primaryId = id
+        if (!changed) return
+        const info = await net.connectionInfo().catch(() => undefined)
+        if (info) {
+          emit('connection', info)
+          log('system', info.type === 'none' ? 'Network disconnected' : `Now connected through ${info.name}${info.type === 'wifi' ? ' (Wi-Fi)' : info.type === 'ethernet' ? ' (cable)' : ''}`)
+        }
+        await refreshStatus()
+      })
+      .catch(() => undefined)
+  }, 30_000)
+}
+
 /* ---------------- Lifecycle ---------------- */
 
 app.on('second-instance', () => showWindow())
@@ -850,6 +876,7 @@ app.whenReady().then(async () => {
   }, 2000)
   void refreshStatus().catch(() => undefined)
   void loadGames(false).catch(() => undefined)
+  watchConnection()
 })
 
 app.on('before-quit', (e) => {

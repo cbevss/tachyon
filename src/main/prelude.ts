@@ -133,9 +133,118 @@ function Set-PowerValue([string]$scheme, [string]$sub, [string]$setting, [uint32
   if ($null -ne $dc) { Assert-Native 'powercfg.exe' @('/setdcvalueindex', $scheme, $sub, $setting, "$dc") | Out-Null }
 }
 
-# --- Network adapters that carry traffic (physical, up, with an IPv4 gateway) ---
-function Get-ActiveAdapters {
-  @(Get-NetIPConfiguration -ErrorAction SilentlyContinue | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' })
+# --- Network adapters ---
+# The physical adapter Windows sends internet traffic through: the one holding the default route
+# with the lowest metric. When a VPN or virtual switch owns the route, the physical adapter behind
+# it is picked instead, preferring a cable over Wi-Fi.
+function Get-PrimaryAdapter {
+  $phys = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object Status -eq 'Up')
+  if ($phys.Count -eq 0) { return $null }
+  $routes = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | ForEach-Object {
+    $ifm = (Get-NetIPInterface -InterfaceIndex $_.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).InterfaceMetric
+    [pscustomobject]@{ index = $_.InterfaceIndex; metric = [int]$_.RouteMetric + [int]$ifm }
+  } | Sort-Object metric)
+  foreach ($r in $routes) {
+    $m = $phys | Where-Object { $_.InterfaceIndex -eq $r.index } | Select-Object -First 1
+    if ($m) { return $m }
+  }
+  $eth = $phys | Where-Object { "$($_.PhysicalMediaType)" -match '802\.3' } | Select-Object -First 1
+  if ($eth) { return $eth }
+  return $phys[0]
+}
+
+# 'ethernet', 'wifi', 'other' or 'none' for the primary adapter.
+function Get-ConnectionType {
+  $p = Get-PrimaryAdapter
+  if (-not $p) { return 'none' }
+  $m = "$($p.PhysicalMediaType)"
+  if ($m -match '802\.11') { return 'wifi' }
+  if ($m -match '802\.3') { return 'ethernet' }
+  return 'other'
+}
+
+# Signal, channel and rates of the connected Wi-Fi network, read from netsh. Fields Windows
+# words differently in other languages come back empty.
+function Get-WifiInfo {
+  $r = Invoke-Native 'netsh.exe' @('wlan', 'show', 'interfaces')
+  if ($r.code -ne 0) { return $null }
+  $o = @{}
+  foreach ($line in ($r.out -split [string][char]10)) {
+    if ($line -match '^\s*SSID\s*:\s*(.+?)\s*$') { $o.ssid = $Matches[1] }
+    elseif ($line -match '^\s*Signal\s*:\s*(\d+)\s*%') { $o.signal = [int]$Matches[1] }
+    elseif ($line -match '^\s*Channel\s*:\s*(\d+)') { $o.channel = [int]$Matches[1] }
+    elseif ($line -match '^\s*Radio type\s*:\s*(.+?)\s*$') { $o.radio = $Matches[1] }
+    elseif ($line -match '^\s*Band\s*:\s*(.+?)\s*$') { $o.band = $Matches[1] }
+    elseif ($line -match '^\s*Receive rate \(Mbps\)\s*:\s*([\d.]+)') { $o.rx = [double]$Matches[1] }
+    elseif ($line -match '^\s*Transmit rate \(Mbps\)\s*:\s*([\d.]+)') { $o.tx = [double]$Matches[1] }
+  }
+  return $o
+}
+
+# Restarts an adapter so its driver reloads changed settings, then waits (up to ~20 s) for it to
+# reconnect, so status checks right after see the connection again.
+function Restart-AdapterAndWait([string]$name) {
+  Restart-NetAdapter -Name $name -ErrorAction SilentlyContinue
+  for ($t = 0; $t -lt 40; $t++) {
+    Start-Sleep -Milliseconds 500
+    $n = Get-NetAdapter -Name $name -ErrorAction SilentlyContinue
+    if (-not $n) { return }
+    if ($n.Status -eq 'Up' -and (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -InterfaceIndex $n.InterfaceIndex -ErrorAction SilentlyContinue)) { return }
+  }
+}
+
+# What the connection page shows: the primary adapter and, on Wi-Fi, its signal and band.
+function Get-ConnectionInfo {
+  $a = Get-PrimaryAdapter
+  if (-not $a) { return @{ type = 'none'; name = ''; description = ''; linkSpeed = '' } }
+  $m = "$($a.PhysicalMediaType)"
+  $t = 'other'
+  if ($m -match '802\.11') { $t = 'wifi' } elseif ($m -match '802\.3') { $t = 'ethernet' }
+  $o = @{ type = $t; name = [string]$a.Name; description = [string]$a.InterfaceDescription; linkSpeed = [string]$a.LinkSpeed }
+  if ($t -eq 'wifi') {
+    $w = Get-WifiInfo
+    if ($w) {
+      if ($w.ssid) { $o.ssid = $w.ssid }
+      if ($null -ne $w.signal) { $o.signal = $w.signal }
+      if ($null -ne $w.channel) { $o.channel = $w.channel }
+      if ($w.band) { $o.band = $w.band }
+      if ($w.radio) { $o.radio = $w.radio }
+      if ($null -ne $w.rx) { $o.rxMbps = $w.rx }
+      if ($null -ne $w.tx) { $o.txMbps = $w.tx }
+    }
+  }
+  return $o
+}
+
+# Wi-Fi driver settings that trade latency for battery or roaming, matched by display name because
+# every vendor uses its own keywords. Returns the properties found on the adapter, each with the
+# value Tachyon wants (the first valid value matching one of the preferences, in order).
+function Get-WifiTuning($adapter) {
+  $rules = @(
+    @{ name = 'Roaming Aggressiveness|Roaming Sensitivity|Roam Tendency'; want = @('Lowest', '^1\.', 'Low', 'Disable') },
+    @{ name = 'MIMO Power Sav'; want = @('No SMPS', 'Disable', 'Off') },
+    @{ name = 'Packet Coalescing'; want = @('Disable', 'Off') },
+    @{ name = 'U-?APSD'; want = @('Disable', 'Off') },
+    @{ name = '^(Wi-?Fi |WLAN |Wireless )?Power Sav(ing|e) Mode|^Power Saving$'; want = @('Disable', 'Off', 'Max.*Perf') },
+    @{ name = 'Preferred Band|Band Preference'; want = @('Prefer 5', '5 ?GHz') }
+  )
+  $out = @()
+  $props = @(Get-NetAdapterAdvancedProperty -Name $adapter.Name -ErrorAction SilentlyContinue)
+  foreach ($rule in $rules) {
+    $p = $props | Where-Object { $_.DisplayName -match $rule.name } | Select-Object -First 1
+    if (-not $p) { continue }
+    $dv = @($p.ValidDisplayValues); $rv = @($p.ValidRegistryValues)
+    if ($dv.Count -eq 0 -or $dv.Count -ne $rv.Count) { continue }
+    $pick = -1
+    foreach ($w in $rule.want) {
+      for ($i = 0; $i -lt $dv.Count; $i++) { if ($dv[$i] -match $w) { $pick = $i; break } }
+      if ($pick -ge 0) { break }
+    }
+    if ($pick -lt 0) { continue }
+    $out += ,@{ adapter = $adapter.Name; key = $p.RegistryKeyword; current = "$($p.RegistryValue)"; want = "$($rv[$pick])"; label = "$($p.DisplayName): $($dv[$pick])" }
+  }
+  # Callers wrap this in @(), so the items are returned one by one.
+  return $out
 }
 
 # "Allow the computer to turn off this device" for a network adapter lives in PnPCapabilities on the
@@ -152,6 +261,12 @@ function Test-AdapterMaySleep($adapter) {
   if (-not $k) { return $false }
   $v = (Get-ItemProperty -LiteralPath $k -Name PnPCapabilities -ErrorAction SilentlyContinue).PnPCapabilities
   return -not ($null -ne $v -and ([uint32]$v -band 0x10))
+}
+
+# "Allow the computer to turn off this device" switches for USB hubs and devices, input devices
+# and Bluetooth radios.
+function Get-UsbPowerDevices {
+  return @(Get-CimInstance -Namespace 'root\wmi' -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object { "$($_.InstanceName)" -match '^(USB|HID|BTH)' })
 }
 
 # Scheduled tasks behind background compatibility scans, CEIP uploads and other housekeeping

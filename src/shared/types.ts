@@ -316,9 +316,31 @@ export interface DnsResult {
   current?: boolean
 }
 
+export type ConnectionType = 'ethernet' | 'wifi' | 'other' | 'none'
+
+/** The adapter Windows routes internet traffic through, and its Wi-Fi details when it is Wi-Fi. */
+export interface ConnectionInfo {
+  type: ConnectionType
+  /** Adapter name, such as "Ethernet" or "Wi-Fi". */
+  name: string
+  /** Driver description, such as "Intel(R) Ethernet Controller I225-V". */
+  description: string
+  /** As Windows reports it, such as "1 Gbps". */
+  linkSpeed: string
+  ssid?: string
+  /** Signal quality, 0-100 %. */
+  signal?: number
+  channel?: number
+  band?: string
+  radio?: string
+  rxMbps?: number
+  txMbps?: number
+}
+
 export interface NetworkState {
   /** DNS provider Tachyon switched to, when it has. */
   dnsProvider?: string
+  connection?: ConnectionInfo
 }
 
 export interface MonitorSample {
@@ -427,6 +449,11 @@ export interface GpuFact {
 }
 
 /** Raw readings the checkup is judged on. */
+export interface ControllerFact {
+  name: string
+  bluetooth: boolean
+}
+
 export interface CheckupFacts {
   displays: DisplayFact[]
   memory: MemoryFact[]
@@ -436,8 +463,8 @@ export interface CheckupFacts {
   systemFreeGb: number
   systemSizeGb: number
   rebootPending: boolean
-  wifi: boolean
-  ethernet: boolean
+  connection: ConnectionInfo
+  controllers: ControllerFact[]
   startupEnabled: number
   uptimeDays: number
 }
