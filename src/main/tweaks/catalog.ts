@@ -274,6 +274,21 @@ export const TWEAKS: TweakDef[] = [
     }
   },
 
+  {
+    id: 'latency.hvci',
+    category: 'latency',
+    title: 'Turn off Memory Integrity',
+    description:
+      'Memory Integrity (HVCI) runs kernel code checks inside a virtual machine, which Microsoft notes can cost performance in games. Turning it off removes that overhead after a restart. Windows Security will show a warning while it is off.',
+    impact: 2,
+    risk: 'advanced',
+    reboot: true,
+    warning:
+      'Memory Integrity blocks malicious and vulnerable drivers from taking over the Windows kernel. Turning it off lowers that protection. Some anti-cheat systems and work or school PCs require it; if a game refuses to start, turn this off again. If your organization enforces it, this change has no effect.',
+    applicable: String.raw`return (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard')`,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity', name: 'Enabled', kind: 'DWord', value: 0 }]
+  },
+
   /* ============================== GRAPHICS ============================== */
   {
     id: 'graphics.hags',

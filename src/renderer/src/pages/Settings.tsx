@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { toAccelerator } from '@shared/hotkeys'
 import { api } from '../bridge'
 import { useApp } from '../state'
 import { Button, PageHead, Section, Select, SettingRow, Toggle } from '../ui'
@@ -75,6 +76,15 @@ export function SettingsPage(): React.JSX.Element {
         </SettingRow>
       </Section>
 
+      <Section title="Hotkeys">
+        <SettingRow title="Turn Game Mode on or off" help="Works from inside a game, even in fullscreen.">
+          <KeyCapture label="Game Mode hotkey" value={s.hotkeyGameMode} onChange={(v) => void patchSettings({ hotkeyGameMode: v })} />
+        </SettingRow>
+        <SettingRow title="Run Quick boost" help="Frees standby memory, refreshes network caches and cleans temp files, then tells you how much it freed.">
+          <KeyCapture label="Quick boost hotkey" value={s.hotkeyBoost} onChange={(v) => void patchSettings({ hotkeyBoost: v })} />
+        </SettingRow>
+      </Section>
+
       <Section title="Always-on boosts">
         <SettingRow title="Hold the 0.5 ms timer all the time" help="Not only during Game Mode. Smoother frame pacing everywhere, at the cost of a little extra power use.">
           <Toggle label="Hold timer resolution" on={s.holdTimerResolution} onChange={(v) => void patchSettings({ holdTimerResolution: v })} />
@@ -140,7 +150,9 @@ export function SettingsPage(): React.JSX.Element {
       <Section title="About">
         <div className="about">
           <p>
-            Tachyon is free and open source under the MIT license. There is no paid tier, no account and no ads, and it sends nothing about you anywhere. The only thing it fetches is its own updates from GitHub.
+            Tachyon is free and open source under the MIT license. There is no paid tier, no account and no ads, and it sends nothing about you anywhere. In the background it only
+            checks GitHub for its own updates. The network tools contact the servers they test (cloud regions, DNS providers and Cloudflare’s speed test) when you run them, or
+            during games if you turn on the match ping log.
           </p>
           <div className="row-buttons">
             <Button onClick={() => void api.openExternal('https://github.com/cbevss/tachyon')}>Source code on GitHub</Button>
@@ -148,6 +160,41 @@ export function SettingsPage(): React.JSX.Element {
           </div>
         </div>
       </Section>
+    </div>
+  )
+}
+
+function KeyCapture({ value, onChange, label }: { value: string; onChange(v: string): void; label: string }): React.JSX.Element {
+  const [listening, setListening] = useState(false)
+  useEffect(() => {
+    if (!listening) return
+    const down = (e: KeyboardEvent): void => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Escape') return setListening(false)
+      if (e.key === 'Backspace' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+        onChange('')
+        return setListening(false)
+      }
+      const acc = toAccelerator(e)
+      if (acc) {
+        onChange(acc)
+        setListening(false)
+      }
+    }
+    window.addEventListener('keydown', down, true)
+    return () => window.removeEventListener('keydown', down, true)
+  }, [listening, onChange])
+  return (
+    <div className="keycap-row">
+      <button type="button" className={`keycap${listening ? ' listening' : ''}`} aria-label={label} onClick={() => setListening((l) => !l)} onBlur={() => setListening(false)}>
+        {listening ? 'Press keys… (Esc cancels)' : value ? value.split('+').map((k) => <kbd key={k}>{k}</kbd>) : 'Not set'}
+      </button>
+      {value && !listening && (
+        <Button variant="ghost" onClick={() => onChange('')}>
+          Clear
+        </Button>
+      )}
     </div>
   )
 }

@@ -3,7 +3,10 @@ import type {
   AppSettings,
   ApplyResult,
   BloatResult,
+  BloatTestResult,
   BloatView,
+  CheckItem,
+  MatchPing,
   DnsResult,
   GameConnection,
   NetRegion,
@@ -81,6 +84,11 @@ export interface TachyonApi {
   useDns(providerId: string): Promise<NetworkState>
   restoreDns(): Promise<NetworkState>
   gameConnections(): Promise<GameConnection[]>
+  bufferbloatTest(): Promise<BloatTestResult>
+  matchHistory(): Promise<MatchPing[]>
+
+  checkup(): Promise<CheckItem[]>
+  setRefreshRate(device: string, hz: number): Promise<void>
 
   bloatApps(refresh?: boolean): Promise<BloatView[]>
   removeBloat(ids: string[], everyone: boolean): Promise<BloatResult[]>
@@ -146,6 +154,10 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'useDns',
   'restoreDns',
   'gameConnections',
+  'bufferbloatTest',
+  'matchHistory',
+  'checkup',
+  'setRefreshRate',
   'bloatApps',
   'removeBloat',
   'restoreBloat',

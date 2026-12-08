@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -33,6 +33,9 @@ import { decodeShare, encodeShare } from './sharecode'
 import * as updater from './updater'
 import * as net from './network'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl } from './debloat'
+import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
+import { countSpikes, pingStats } from '@shared/netstats'
+import type { MatchPing, SystemInfo } from '@shared/types'
 
 const hidden = process.argv.includes('--hidden')
 
@@ -69,7 +72,7 @@ const store = {
   }),
   activity: new JsonFile<ActivityEntry[]>(join(dataDir, 'activity.json'), []),
   session: new JsonFile<{ session: Session | null }>(join(dataDir, 'session.json'), { session: null }),
-  network: new JsonFile<{ dnsBackup?: net.DnsBackup; dnsProvider?: string }>(join(dataDir, 'network.json'), {}),
+  network: new JsonFile<{ dnsBackup?: net.DnsBackup; dnsProvider?: string; matches?: MatchPing[] }>(join(dataDir, 'network.json'), {}),
   debloat: new JsonFile<{ removed: Record<string, number> }>(join(dataDir, 'debloat.json'), { removed: {} })
 }
 
@@ -175,8 +178,81 @@ monitor.on('sample', (s) => emit('netmon', s))
 async function undoDnsChoice(): Promise<void> {
   const n = store.network.get()
   await net.restoreDns(n.dnsBackup)
-  store.network.set({})
+  store.network.update((x) => {
+    delete x.dnsBackup
+    delete x.dnsProvider
+  })
 }
+
+/* ---------------- Match ping log ---------------- */
+
+// Pings the chosen server once a second while Game Mode runs and keeps a summary of each session.
+const matchMon = new net.PingMonitor()
+let match: { game: string; target: string; since: number; samples: (number | null)[] } | null = null
+matchMon.on('sample', (s) => match?.samples.push(s.ms))
+
+function startMatchPing(game: string): void {
+  const s = store.settings.get()
+  if (!s.matchPing || !s.matchPingTarget) return
+  match = { game, target: s.matchPingTarget, since: Date.now(), samples: [] }
+  matchMon.start(s.matchPingTarget).catch((e) => {
+    match = null
+    log('gamemode', `Could not start the match ping log: ${(e as Error).message}`, false)
+  })
+}
+
+function endMatchPing(): void {
+  matchMon.stop()
+  const m = match
+  match = null
+  if (!m || m.samples.length < 30) return
+  const entry: MatchPing = {
+    ...pingStats(m.samples),
+    at: m.since,
+    game: m.game,
+    target: m.target,
+    minutes: Math.round((Date.now() - m.since) / 60_000),
+    spikes: countSpikes(m.samples)
+  }
+  store.network.update((n) => {
+    n.matches = [entry, ...(n.matches ?? [])].slice(0, 50)
+  })
+  log('gamemode', `${m.game}: average ping ${entry.avg ?? '–'} ms, ${entry.loss}% loss, ${entry.spikes} spikes`)
+}
+
+/* ---------------- Hotkeys ---------------- */
+
+async function toggleGameMode(): Promise<void> {
+  if (gameMode.isActive()) await api.stopGameMode()
+  else await api.startGameMode()
+}
+
+/** Registers the hotkeys in settings. Returns the ones Windows would not give Tachyon. */
+function registerHotkeys(): string[] {
+  globalShortcut.unregisterAll()
+  const s = store.settings.get()
+  const failed: string[] = []
+  const add = (accel: string, fn: () => void): void => {
+    if (!accel) return
+    try {
+      if (!globalShortcut.register(accel, fn)) failed.push(accel)
+    } catch {
+      failed.push(accel)
+    }
+  }
+  add(s.hotkeyGameMode, () => void toggleGameMode().catch(() => undefined))
+  add(s.hotkeyBoost, () => {
+    void runGroup('quick').then((r) => {
+      const freed = r.results.reduce((a, x) => a + (x.freedBytes ?? 0), 0)
+      notify('Quick boost done', freed ? `Freed ${fmtBytes(freed)}` : 'Memory and network caches refreshed')
+    })
+  })
+  return failed
+}
+
+/* ---------------- Checkup ---------------- */
+
+let sysCache: SystemInfo | null = null
 
 /* ---------------- Debloat ---------------- */
 
@@ -266,8 +342,12 @@ gameMode.on('status', (s) => {
 })
 gameMode.on('error', (e) => log('gamemode', `Game Mode hit an error: ${(e as Error)?.message ?? e}`, false))
 gameMode.on('warning', (text) => log('gamemode', `Game Mode could not finish a step. ${text}`, false))
-gameMode.on('activated', (g) => log('gamemode', g ? `Game Mode started for ${g.name}` : 'Game Mode started manually'))
+gameMode.on('activated', (g) => {
+  log('gamemode', g ? `Game Mode started for ${g.name}` : 'Game Mode started manually')
+  startMatchPing(g?.name ?? 'Manual session')
+})
 gameMode.on('deactivated', (g, reason) => {
+  endMatchPing()
   if (reason !== 'quit') log('gamemode', reason === 'game-closed' && g ? `Game Mode ended after ${g.name} closed` : 'Game Mode stopped')
   if (store.gameMode.get().notify) notify('Game Mode off', 'Background apps and settings are back to normal')
 })
@@ -478,6 +558,18 @@ const api: TachyonApi = {
       await setLaunchAtStartup(patch.launchAtStartup, process.execPath)
     }
     const next = store.settings.update((s) => Object.assign(s, patch))
+    if (patch.hotkeyGameMode !== undefined || patch.hotkeyBoost !== undefined) {
+      const failed = registerHotkeys()
+      const bad = [patch.hotkeyGameMode, patch.hotkeyBoost].filter((k): k is string => !!k && failed.includes(k))
+      if (bad.length) {
+        store.settings.update((s) => {
+          if (patch.hotkeyGameMode !== undefined && bad.includes(patch.hotkeyGameMode)) s.hotkeyGameMode = prev.hotkeyGameMode
+          if (patch.hotkeyBoost !== undefined && bad.includes(patch.hotkeyBoost)) s.hotkeyBoost = prev.hotkeyBoost
+        })
+        registerHotkeys()
+        throw new Error(`${bad.join(' and ')} is already used by Windows or another app. Pick another shortcut.`)
+      }
+    }
     if (patch.autoUpdate !== undefined) updater.setAutoDownload(patch.autoUpdate)
     applyRealtime()
     return next
@@ -567,6 +659,25 @@ const api: TachyonApi = {
     return net.connectionsOf(g.pid, g.name)
   },
 
+  bufferbloatTest: async () => {
+    const r = await net.bufferbloatTest()
+    log('system', `Bufferbloat test: grade ${r.grade}${r.added !== undefined ? `, +${r.added} ms under load` : ''}`)
+    return r
+  },
+  matchHistory: async () => store.network.get().matches ?? [],
+
+  checkup: async () => {
+    if (!Object.keys(statusCache).length) await refreshStatus()
+    sysCache ??= await getSystemInfo()
+    const [facts, startup] = await Promise.all([collectFacts(), listStartup().catch(() => [])])
+    facts.startupEnabled = startup.filter((i) => i.enabled).length
+    return evaluate(facts, statusCache, sysCache)
+  },
+  setRefreshRate: async (device, hz) => {
+    await setRefreshRate(device, hz)
+    log('apply', `Set ${device.replace(/^\\\\\.\\/, '')} to ${hz} Hz`)
+  },
+
   bloatApps: (refresh) => bloatViews(!!refresh),
   removeBloat: async (ids, everyone) => {
     const results = []
@@ -602,7 +713,7 @@ const api: TachyonApi = {
   copy: async (text) => clipboard.writeText(text),
   paste: async () => clipboard.readText(),
   openExternal: async (url) => {
-    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url)) await shell.openExternal(url)
+    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url) || EXTERNAL_PAGES.includes(url)) await shell.openExternal(url)
   },
   windowControl: async (action) => {
     if (!win) return
@@ -729,6 +840,8 @@ app.whenReady().then(async () => {
   createWindow(!hidden && !s.startMinimized)
   createTray()
   applyRealtime()
+  const taken = registerHotkeys()
+  if (taken.length) log('system', `Hotkey ${taken.join(' and ')} is used by another app, so Tachyon could not claim it`, false)
   gameMode.start()
   scheduleBoosts()
   updater.initUpdater((u) => emit('update', u), s.autoUpdate)
@@ -748,6 +861,8 @@ app.on('before-quit', (e) => {
   }
   native.holdTimerResolution(false)
   monitor.stop()
+  matchMon.stop()
+  globalShortcut.unregisterAll()
   updater.stopUpdater()
   ps.dispose()
 })

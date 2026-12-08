@@ -1,0 +1,331 @@
+// Checkup: reads the hardware and Windows setup, then points out what holds games back and how
+// to fix it. Collecting is PowerShell; judging is a pure function so it can be tested anywhere.
+import type { CheckItem, CheckupFacts, SystemInfo, TweakState } from '@shared/types'
+import { ps, psq } from './ps'
+
+/** C# for listing display modes and changing the refresh rate. Compiled once per PowerShell host. */
+const DISPLAY_TYPE = String.raw`
+if (-not ('TachyonDisplay' -as [type])) {
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class TachyonDisplay {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DEVMODE {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+    public short dmSpecVersion; public short dmDriverVersion; public short dmSize; public short dmDriverExtra; public int dmFields;
+    public int dmPositionX; public int dmPositionY; public int dmDisplayOrientation; public int dmDisplayFixedOutput;
+    public short dmColor; public short dmDuplex; public short dmYResolution; public short dmTTOption; public short dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+    public short dmLogPixels; public int dmBitsPerPel; public int dmPelsWidth; public int dmPelsHeight;
+    public int dmDisplayFlags; public int dmDisplayFrequency;
+    public int dmICMMethod; public int dmICMIntent; public int dmMediaType; public int dmDitherType;
+    public int dmReserved1; public int dmReserved2; public int dmPanningWidth; public int dmPanningHeight;
+  }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct DISPLAY_DEVICE {
+    public int cb;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+    public int StateFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+  }
+
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern bool EnumDisplayDevices(string lpDevice, uint iDevNum, ref DISPLAY_DEVICE lpDisplayDevice, uint dwFlags);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern bool EnumDisplaySettings(string deviceName, int modeNum, ref DEVMODE devMode);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+  static extern int ChangeDisplaySettingsEx(string lpszDeviceName, ref DEVMODE lpDevMode, IntPtr hwnd, uint dwflags, IntPtr lParam);
+
+  const int ENUM_CURRENT_SETTINGS = -1;
+  const int ATTACHED_TO_DESKTOP = 0x1;
+  const int DM_INTERLACED = 0x2;
+  const int DM_DISPLAYFREQUENCY = 0x400000;
+  const uint CDS_UPDATEREGISTRY = 0x1;
+
+  static DEVMODE NewMode() {
+    DEVMODE m = new DEVMODE();
+    m.dmSize = (short)Marshal.SizeOf(typeof(DEVMODE));
+    return m;
+  }
+
+  // One line per active display: device|name|width|height|hz|maxHz
+  public static string[] Modes() {
+    List<string> outp = new List<string>();
+    for (uint i = 0; ; i++) {
+      DISPLAY_DEVICE d = new DISPLAY_DEVICE();
+      d.cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
+      if (!EnumDisplayDevices(null, i, ref d, 0)) break;
+      if ((d.StateFlags & ATTACHED_TO_DESKTOP) == 0) continue;
+      DEVMODE cur = NewMode();
+      if (!EnumDisplaySettings(d.DeviceName, ENUM_CURRENT_SETTINGS, ref cur)) continue;
+      int max = cur.dmDisplayFrequency;
+      DEVMODE m = NewMode();
+      for (int k = 0; EnumDisplaySettings(d.DeviceName, k, ref m); k++) {
+        if (m.dmPelsWidth == cur.dmPelsWidth && m.dmPelsHeight == cur.dmPelsHeight && m.dmBitsPerPel == cur.dmBitsPerPel
+            && (m.dmDisplayFlags & DM_INTERLACED) == 0 && m.dmDisplayFrequency > max) max = m.dmDisplayFrequency;
+        m = NewMode();
+      }
+      DISPLAY_DEVICE mon = new DISPLAY_DEVICE();
+      mon.cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE));
+      string name = EnumDisplayDevices(d.DeviceName, 0, ref mon, 0) ? mon.DeviceString : d.DeviceString;
+      outp.Add(d.DeviceName + "|" + name + "|" + cur.dmPelsWidth + "|" + cur.dmPelsHeight + "|" + cur.dmDisplayFrequency + "|" + max);
+    }
+    return outp.ToArray();
+  }
+
+  // Returns 0 on success, otherwise the DISP_CHANGE code.
+  public static int SetRefresh(string device, int hz) {
+    DEVMODE cur = NewMode();
+    if (!EnumDisplaySettings(device, ENUM_CURRENT_SETTINGS, ref cur)) return -100;
+    cur.dmDisplayFrequency = hz;
+    cur.dmFields = DM_DISPLAYFREQUENCY;
+    return ChangeDisplaySettingsEx(device, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
+  }
+}
+'@
+}
+`
+
+export const FACTS_SCRIPT = String.raw`
+${DISPLAY_TYPE}
+$displays = @()
+try {
+  foreach ($line in [TachyonDisplay]::Modes()) {
+    $f = $line -split '\|'
+    $displays += ,@{ device = $f[0]; name = $f[1]; width = [int]$f[2]; height = [int]$f[3]; hz = [int]$f[4]; maxHz = [int]$f[5] }
+  }
+} catch {}
+
+$memory = @()
+foreach ($m in @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)) {
+  $memory += ,@{ configured = [int]$m.ConfiguredClockSpeed; rated = [int]$m.Speed; type = [int]$m.SMBIOSMemoryType; capacityGb = [math]::Round([int64]$m.Capacity / 1GB) }
+}
+
+$gpus = @()
+foreach ($g in @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' })) {
+  $date = $null
+  if ($g.DriverDate) { $date = ([datetime]$g.DriverDate).ToString('yyyy-MM-dd') }
+  $gpus += ,@{ name = [string]$g.Name; driverVersion = [string]$g.DriverVersion; driverDate = $date }
+}
+
+$hvci = $false
+try {
+  $dg = Get-CimInstance -Namespace 'root\Microsoft\Windows\DeviceGuard' -ClassName Win32_DeviceGuard -ErrorAction Stop
+  $hvci = (@($dg.SecurityServicesRunning) -contains 2)
+} catch {}
+
+$diskType = 'Unknown'
+try {
+  $num = (Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':')) -ErrorAction Stop).DiskNumber
+  $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$num } | Select-Object -First 1
+  if ($pd -and ("$($pd.MediaType)" -eq 'SSD' -or "$($pd.MediaType)" -eq 'HDD')) { $diskType = "$($pd.MediaType)" }
+  elseif ($pd -and "$($pd.BusType)" -eq 'NVMe') { $diskType = 'SSD' }
+} catch {}
+$vol = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'" -ErrorAction SilentlyContinue
+
+$reboot = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+  (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
+
+$wifi = $false; $eth = $false
+foreach ($a in @(Get-ActiveAdapters)) {
+  $pm = "$($a.NetAdapter.PhysicalMediaType)"
+  if ($pm -match '802\.11') { $wifi = $true } elseif ($pm -match '802\.3') { $eth = $true }
+}
+
+$os = Get-CimInstance Win32_OperatingSystem
+return @{
+  displays = $displays; memory = $memory; gpus = $gpus; hvci = $hvci
+  systemDiskType = $diskType
+  systemFreeGb = $(if ($vol) { [math]::Round([int64]$vol.FreeSpace / 1GB, 1) } else { 0 })
+  systemSizeGb = $(if ($vol) { [math]::Round([int64]$vol.Size / 1GB, 1) } else { 0 })
+  rebootPending = [bool]$reboot; wifi = $wifi; ethernet = $eth; startupEnabled = 0
+  uptimeDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
+}`
+
+export function setRefreshScript(device: string, hz: number): string {
+  return `${DISPLAY_TYPE}\nreturn [TachyonDisplay]::SetRefresh(${psq(device)}, ${Math.trunc(hz)})`
+}
+
+const arr = <T>(v: T[] | T | null | undefined): T[] => (Array.isArray(v) ? v : v ? [v] : [])
+
+export async function collectFacts(): Promise<CheckupFacts> {
+  const r = await ps.run<CheckupFacts>(FACTS_SCRIPT, 120_000)
+  return { ...r, displays: arr(r.displays), memory: arr(r.memory), gpus: arr(r.gpus) }
+}
+
+export async function setRefreshRate(device: string, hz: number): Promise<void> {
+  if (!/^\\\\\.\\DISPLAY\d+$/i.test(device)) throw new Error('Unknown display')
+  const code = await ps.run<number>(setRefreshScript(device, hz))
+  if (code !== 0) throw new Error(code === 1 ? 'Windows needs a restart to apply this refresh rate' : `Windows refused the change (code ${code})`)
+}
+
+const DRIVER_PAGES = {
+  nvidia: 'https://www.nvidia.com/en-us/drivers/',
+  amd: 'https://www.amd.com/en/support/download/drivers.html',
+  intel: 'https://www.intel.com/content/www/us/en/support/detect.html'
+}
+export const EXTERNAL_PAGES = Object.values(DRIVER_PAGES)
+
+/** Days between two dates. */
+const daysBetween = (a: Date, b: Date): number => Math.floor((b.getTime() - a.getTime()) / 86_400_000)
+
+/** Turns readings into findings, most important first. */
+export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sys: Pick<SystemInfo, 'isLaptop'>, now = new Date()): CheckItem[] {
+  const out: CheckItem[] = []
+  const on = (id: string): boolean => tweaks[id] === 'applied' || tweaks[id] === 'unsupported' || tweaks[id] === undefined
+
+  /* Displays */
+  for (const d of f.displays) {
+    const label = f.displays.length > 1 ? `${d.name || 'Display'} (${d.device.replace(/^\\\\\.\\/, '')})` : d.name || 'Your display'
+    if (d.maxHz > d.hz && d.maxHz >= 75) {
+      out.push({
+        id: `display:${d.device}`,
+        title: `${label} runs at ${d.hz} Hz but supports ${d.maxHz} Hz`,
+        status: 'warn',
+        detail: `Windows often leaves new monitors at 60 Hz. At ${d.maxHz} Hz every frame reaches your eyes up to ${Math.round(1000 / d.hz - 1000 / d.maxHz)} ms sooner and motion is far smoother. If ${d.maxHz} Hz is missing at your resolution, check the cable: many need DisplayPort or HDMI 2.0+.`,
+        fix: { kind: 'refresh', label: `Switch to ${d.maxHz} Hz`, device: d.device, hz: d.maxHz }
+      })
+    } else {
+      out.push({ id: `display:${d.device}`, title: `${label} runs at its top refresh rate`, status: 'ok', detail: `${d.width} × ${d.height} at ${d.hz} Hz.` })
+    }
+  }
+
+  /* Memory */
+  const mem = f.memory.filter((m) => m.capacityGb > 0)
+  if (mem.length) {
+    const speed = Math.min(...mem.map((m) => m.configured || m.rated))
+    const ddr = mem[0].type === 34 ? 5 : mem[0].type === 26 ? 4 : 0
+    const jedecCeiling = ddr === 5 ? 4800 : ddr === 4 ? 2666 : 0
+    if (!sys.isLaptop && jedecCeiling && speed > 0 && speed <= jedecCeiling) {
+      out.push({
+        id: 'memory:xmp',
+        title: `Memory runs at ${speed} MT/s, the safe default for DDR${ddr}`,
+        status: 'warn',
+        detail: `Most gaming DDR${ddr} kits are rated faster (often ${ddr === 5 ? '6000' : '3200 or 3600'}), but run at the default until you turn on ${ddr === 5 ? 'XMP or EXPO' : 'XMP (or DOCP on ASUS boards)'} in the BIOS. Check the speed on your RAM's box or label. In CPU-bound games this is often worth 10% or more.`
+      })
+    } else if (speed > 0) {
+      out.push({ id: 'memory:xmp', title: `Memory runs at ${speed} MT/s`, status: 'ok', detail: ddr ? `DDR${ddr}, above the default speed, so its rated profile is on.` : 'Speed reported by Windows.' })
+    }
+    if (mem.length === 1 && !sys.isLaptop) {
+      out.push({
+        id: 'memory:channels',
+        title: 'Only one memory stick is installed',
+        status: 'warn',
+        detail: `One stick runs in single channel, which halves memory bandwidth and costs frame rate in most modern games. Adding a matching ${mem[0].capacityGb} GB stick in the slot your motherboard manual marks for dual channel (usually A2 and B2) fixes it.`
+      })
+    }
+  }
+
+  /* GPU driver */
+  for (const g of f.gpus) {
+    if (!g.driverDate) continue
+    const age = daysBetween(new Date(g.driverDate), now)
+    const vendor = /nvidia|geforce|rtx|gtx/i.test(g.name) ? 'nvidia' : /amd|radeon/i.test(g.name) ? 'amd' : /intel|arc/i.test(g.name) ? 'intel' : null
+    const months = Math.max(1, Math.round(age / 30))
+    if (age > 180 && vendor) {
+      out.push({
+        id: `gpu:${g.name}`,
+        title: `${g.name} driver is ${months} months old`,
+        status: 'warn',
+        detail: `New drivers carry fixes and performance work for recent games. Installed: ${g.driverVersion}, dated ${g.driverDate}.`,
+        fix: { kind: 'link', label: 'Get the latest driver', url: DRIVER_PAGES[vendor] }
+      })
+    } else {
+      out.push({ id: `gpu:${g.name}`, title: `${g.name} driver is recent`, status: 'ok', detail: `Version ${g.driverVersion}, dated ${g.driverDate}.` })
+    }
+  }
+
+  /* Windows */
+  if (f.hvci) {
+    out.push({
+      id: 'hvci',
+      title: 'Memory Integrity is on',
+      status: 'info',
+      detail: 'Memory Integrity (HVCI) protects the kernel from bad drivers, but Microsoft itself notes it can lower game performance. It is a security trade-off: turning it off is your call.',
+      fix: { kind: 'page', label: 'Review in Optimize', page: 'optimize', focus: 'latency' }
+    })
+  }
+  if (f.systemDiskType === 'HDD') {
+    out.push({
+      id: 'disk:type',
+      title: 'Windows is on a hard drive',
+      status: 'warn',
+      detail: 'Windows and your games load several times faster from an SSD, and stutter less when they stream assets. This is the single biggest upgrade for an older PC.'
+    })
+  }
+  if (f.systemSizeGb > 0) {
+    const pct = (f.systemFreeGb / f.systemSizeGb) * 100
+    if (f.systemFreeGb < 20 || pct < 10) {
+      out.push({
+        id: 'disk:space',
+        title: `Only ${Math.round(f.systemFreeGb)} GB free on the system drive`,
+        status: 'warn',
+        detail: 'Windows needs free space for the page file, updates and shader caches. Below about 10% free, loading and updates slow down.',
+        fix: { kind: 'page', label: 'Run Deep clean', page: 'boosts' }
+      })
+    } else {
+      out.push({ id: 'disk:space', title: `${Math.round(f.systemFreeGb)} GB free on the system drive`, status: 'ok', detail: 'Plenty of room for updates, the page file and shader caches.' })
+    }
+  }
+  if (f.rebootPending) {
+    out.push({
+      id: 'reboot',
+      title: 'Windows is waiting for a restart',
+      status: 'warn',
+      detail: 'An update is half-installed. Until you restart, Windows keeps working on it in the background, and it may restart at a bad moment.',
+      fix: { kind: 'restart', label: 'Restart now' }
+    })
+  } else if (f.uptimeDays >= 7) {
+    out.push({ id: 'reboot', title: `Your PC has been on for ${Math.floor(f.uptimeDays)} days`, status: 'info', detail: 'Fast Startup and sleep keep Windows running for weeks. A real restart now and then clears leaked memory and stuck drivers.', fix: { kind: 'restart', label: 'Restart now' } })
+  }
+
+  /* Network */
+  if (f.wifi && !f.ethernet) {
+    out.push({
+      id: 'net:wifi',
+      title: 'You are on Wi-Fi',
+      status: 'info',
+      detail: 'Wi-Fi adds a few milliseconds and, worse, random spikes when neighbours or other devices are busy. A cable, or a powerline adapter if the router is far away, gives steadier ping.',
+      fix: { kind: 'page', label: 'Check my connection', page: 'network' }
+    })
+  }
+
+  /* Changes that matter most */
+  const key: { id: string; title: string; detail: string }[] = [
+    { id: 'power.plan', title: 'Performance power plan', detail: 'Keeps the CPU at full clocks instead of ramping up after the game asks for it.' },
+    { id: 'graphics.hags', title: 'Hardware-accelerated GPU scheduling', detail: 'Lets the GPU manage its own memory and lowers latency. Needed for DLSS Frame Generation.' },
+    { id: 'latency.gamemode', title: 'Windows Game Mode', detail: 'Stops Windows Update and driver installs from running during games.' },
+    { id: 'graphics.gamedvr', title: 'Background recording', detail: 'Game Bar records the last minutes of gameplay in the background unless this is off.' }
+  ]
+  const missing = key.filter((k) => !on(k.id))
+  if (missing.length) {
+    out.push({
+      id: 'tweaks:key',
+      title: `${missing.length} key gaming ${missing.length === 1 ? 'change is' : 'changes are'} off`,
+      status: 'warn',
+      detail: missing.map((m) => `${m.title}: ${m.detail}`).join(' '),
+      fix: { kind: 'tweaks', label: `Turn ${missing.length === 1 ? 'it' : 'them'} on`, ids: missing.map((m) => m.id) }
+    })
+  } else {
+    out.push({ id: 'tweaks:key', title: 'Key gaming changes are on', status: 'ok', detail: 'Power plan, GPU scheduling, Windows Game Mode and background recording are set for games.' })
+  }
+
+  if (f.startupEnabled > 12) {
+    out.push({
+      id: 'startup',
+      title: `${f.startupEnabled} apps start with Windows`,
+      status: 'info',
+      detail: 'Every one of them takes memory and CPU time in the background. Keep the ones you use every session.',
+      fix: { kind: 'page', label: 'Review startup apps', page: 'startup' }
+    })
+  }
+
+  const rank = { warn: 0, info: 1, ok: 2 }
+  return out.sort((a, b) => rank[a.status] - rank[b.status])
+}

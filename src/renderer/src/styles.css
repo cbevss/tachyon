@@ -2492,3 +2492,145 @@ input[type='checkbox'] {
 .warn-text {
   color: var(--flare);
 }
+
+/* ---------------- Checkup ---------------- */
+
+.checks .row {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.checks .row-text {
+  flex: 1;
+}
+
+.checks .btn {
+  flex: none;
+  align-self: center;
+}
+
+.check-icon {
+  flex: none;
+  margin-top: 1px;
+}
+
+.check-warn .check-icon {
+  color: var(--flare);
+}
+
+.check-info .check-icon {
+  color: var(--ion);
+}
+
+.check-ok .check-icon {
+  color: var(--ok);
+}
+
+.check-ok .row-title {
+  font-weight: 560;
+  color: var(--muted);
+}
+
+.poll {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 20px;
+}
+
+.poll-pad {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  min-height: 220px;
+  border: 1px dashed var(--edge-2);
+  border-radius: var(--r-lg);
+  background: radial-gradient(circle at 50% 50%, rgb(62 224 255 / 0.08), transparent 70%), var(--panel);
+  color: var(--muted);
+  cursor: crosshair;
+  transition: border-color 0.2s;
+}
+
+.poll-pad:hover {
+  border-color: rgb(62 224 255 / 0.5);
+  color: var(--ion);
+}
+
+.poll-read {
+  display: grid;
+  gap: 12px;
+  align-content: start;
+}
+
+/* ---------------- Bufferbloat ---------------- */
+
+.bloat-read {
+  margin-top: 0;
+}
+
+.bloat-grade .r-value {
+  font-size: 30px;
+}
+
+.bloat-grade.g-Ap .r-value,
+.bloat-grade.g-A .r-value {
+  color: var(--ok);
+}
+
+.bloat-grade.g-B .r-value {
+  color: var(--ion);
+}
+
+.bloat-grade.g-C .r-value,
+.bloat-grade.g-D .r-value {
+  color: var(--flare);
+}
+
+.bloat-grade.g-F .r-value {
+  color: var(--danger);
+}
+
+.bloat-advice {
+  margin: 14px 0 8px;
+  max-width: 90ch;
+}
+
+/* ---------------- Hotkeys ---------------- */
+
+.keycap-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 150px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--edge-2);
+  border-radius: var(--r-sm);
+  background: rgb(4 8 26 / 0.55);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.keycap.listening {
+  border-color: rgb(62 224 255 / 0.6);
+  box-shadow: 0 0 0 4px rgb(62 224 255 / 0.1);
+  color: var(--ion);
+}
+
+.keycap kbd {
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 2px 7px;
+  border: 1px solid var(--edge-2);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--panel-2);
+  color: var(--text);
+}

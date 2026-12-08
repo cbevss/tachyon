@@ -261,7 +261,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
   holdTimerResolution: false,
   standbyCleaner: false,
   standbyThresholdMb: 1024,
-  freeMemoryThresholdMb: 2048
+  freeMemoryThresholdMb: 2048,
+  hotkeyGameMode: '',
+  hotkeyBoost: '',
+  matchPing: false,
+  matchPingTarget: ''
 }
 
 export function actionsFor(s: Pick<GameModeSettings, 'profile' | 'custom'>): GameModeActions {

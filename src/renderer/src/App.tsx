@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Copy, Eraser, Gamepad2, Gauge, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, Wifi, X, Zap } from 'lucide-react'
+import { Copy, Eraser, Gamepad2, Gauge, Stethoscope, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, Wifi, X, Zap } from 'lucide-react'
 import { api } from './bridge'
 import { AppProvider, useApp, type PageId } from './state'
 import { Button, ConfirmHost, Toasts } from './ui'
@@ -8,6 +8,7 @@ import { Ambient } from './components/Motion'
 import { Overview } from './pages/Overview'
 import { Optimize } from './pages/Optimize'
 import { NetworkPage } from './pages/Network'
+import { Checkup } from './pages/Checkup'
 import { Debloat } from './pages/Debloat'
 import { GameModePage } from './pages/GameMode'
 import { Games } from './pages/Games'
@@ -18,6 +19,7 @@ import { SettingsPage } from './pages/Settings'
 
 const NAV: { id: PageId; title: string; icon: typeof Gauge }[] = [
   { id: 'overview', title: 'Overview', icon: Gauge },
+  { id: 'checkup', title: 'Checkup', icon: Stethoscope },
   { id: 'optimize', title: 'Optimize', icon: SlidersHorizontal },
   { id: 'network', title: 'Network', icon: Wifi },
   { id: 'debloat', title: 'Debloat', icon: Eraser },
@@ -95,6 +97,7 @@ function Shell(): React.JSX.Element {
         <Banners />
         <div className="page" key={page}>
           {page === 'overview' && <Overview />}
+          {page === 'checkup' && <Checkup />}
           {page === 'optimize' && <Optimize />}
           {page === 'network' && <NetworkPage />}
           {page === 'debloat' && <Debloat />}

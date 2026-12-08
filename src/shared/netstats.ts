@@ -75,3 +75,23 @@ export function readTrace(hops: TraceHop[]): TraceFinding {
   }
   return out
 }
+
+export type BloatGrade = 'A+' | 'A' | 'B' | 'C' | 'D' | 'F' | '?'
+
+/** Grades extra delay under load the way common bufferbloat tests do. */
+export function gradeBloat(added: number | undefined): BloatGrade {
+  if (added === undefined || !Number.isFinite(added)) return '?'
+  if (added < 5) return 'A+'
+  if (added < 30) return 'A'
+  if (added < 60) return 'B'
+  if (added < 200) return 'C'
+  if (added < 400) return 'D'
+  return 'F'
+}
+
+/** Probes far enough above the typical time to be felt in a game as a lag spike. */
+export function countSpikes(samples: (number | null)[], over = 50): number {
+  const m = median(samples.filter((s): s is number => s !== null))
+  if (m === undefined) return 0
+  return samples.filter((s) => s !== null && s > m + over).length
+}

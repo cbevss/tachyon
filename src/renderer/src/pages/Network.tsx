@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Activity, Play, Radar, Route, Square } from 'lucide-react'
+import { Activity, Gauge, Play, Radar, Route, Square } from 'lucide-react'
 import { NETWORK_TWEAKS } from '@shared/catalog-meta'
 import { grade, pingStats, readTrace, type Grade } from '@shared/netstats'
-import type { DnsResult, GameConnection, MonitorSample, NetRegion, NetworkState, RegionResult, TraceResult } from '@shared/types'
+import type { BloatTestResult, DnsResult, GameConnection, MatchPing, MonitorSample, NetRegion, NetworkState, RegionResult, TraceResult } from '@shared/types'
 import { api, on } from '../bridge'
-import { useApp } from '../state'
-import { Button, Empty, PageHead, Section } from '../ui'
+import { ago, useApp } from '../state'
+import { Button, Empty, PageHead, Section, Select, SettingRow, Toggle } from '../ui'
 import { Spark } from '../components/Motion'
 import { TweakList, useBulkToggle } from '../components/TweakList'
 
@@ -13,7 +13,7 @@ const GRADE: Record<Grade, string> = { great: 'Great', good: 'Good', fair: 'Play
 const ms = (n: number | undefined): string => (n === undefined ? '–' : `${n < 10 ? n.toFixed(1) : Math.round(n)} ms`)
 
 export function NetworkPage(): React.JSX.Element {
-  const { toast, tweaks, go } = useApp()
+  const { toast, tweaks, go, settings, patchSettings } = useApp()
   const bulk = useBulkToggle()
 
   /* regions */
@@ -36,7 +36,15 @@ export function NetworkPage(): React.JSX.Element {
   const [dnsBusy, setDnsBusy] = useState<string | null>(null)
   const [netState, setNetState] = useState<NetworkState>({})
 
+  /* bufferbloat */
+  const [bloat, setBloat] = useState<BloatTestResult | null>(null)
+  const [bloating, setBloating] = useState(false)
+
+  /* match log */
+  const [matches, setMatches] = useState<MatchPing[]>([])
+
   useEffect(() => {
+    void api.matchHistory().then(setMatches)
     void api.netRegions().then(setRegions)
     void api.networkState().then(setNetState)
     const off = on<MonitorSample>('netmon', (s) => setSamples((l) => [...l, s.ms].slice(-120)))
@@ -87,6 +95,17 @@ export function NetworkPage(): React.JSX.Element {
       if (!list.length) toast('No running game with internet connections found. Start a match, then try again.', 'info')
     } catch (e) {
       toast((e as Error).message, 'error')
+    }
+  }
+
+  const runBloat = async (): Promise<void> => {
+    setBloating(true)
+    try {
+      setBloat(await api.bufferbloatTest())
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setBloating(false)
     }
   }
 
@@ -253,7 +272,56 @@ export function NetworkPage(): React.JSX.Element {
       </Section>
 
       <Section
-        title="Route check"
+        title="Lag under load"
+        aside={
+          <Button icon={<Gauge size={15} />} busy={bloating} onClick={() => void runBloat()}>
+            Test for bufferbloat
+          </Button>
+        }
+      >
+        {!bloat ? (
+          <Empty title={bloating ? 'Filling your connection… about 20 seconds' : 'Does your ping jump when someone starts a download?'}>
+            Tachyon measures ping at rest, then while your connection is fully busy downloading and uploading through Cloudflare’s speed test. The extra delay is bufferbloat,
+            the most common cause of lag spikes at home. Pause big downloads first for a fair result.
+          </Empty>
+        ) : (
+          <div className="panel">
+            <div className="net-live bloat-read">
+              <div className={`readout bloat-grade g-${bloat.grade.replace('+', 'p').replace('?', 'na')}`}>
+                <span className="r-label">Grade</span>
+                <span className="r-value">{bloat.grade}</span>
+              </div>
+              <div className="readout">
+                <span className="r-label">Ping at rest</span>
+                <span className="r-value">{ms(bloat.idle.avg)}</span>
+              </div>
+              <div className="readout">
+                <span className="r-label">While downloading</span>
+                <span className="r-value">{ms(bloat.download.avg)}</span>
+                <span className="muted small">{bloat.download.mbps !== undefined ? `${bloat.download.mbps} Mbps` : ''}</span>
+              </div>
+              <div className="readout">
+                <span className="r-label">While uploading</span>
+                <span className="r-value">{ms(bloat.upload.avg)}</span>
+                <span className="muted small">{bloat.upload.mbps !== undefined ? `${bloat.upload.mbps} Mbps` : ''}</span>
+              </div>
+              <div className="readout">
+                <span className="r-label">Added under load</span>
+                <span className="r-value">{bloat.added === undefined ? '–' : `+${ms(bloat.added)}`}</span>
+              </div>
+            </div>
+            <p className="muted small bloat-advice">
+              {bloat.grade === 'A+' || bloat.grade === 'A'
+                ? 'Your router keeps latency low even when the line is full. Downloads at home will not hurt your games.'
+                : bloat.grade === '?'
+                  ? 'The test could not reach Cloudflare. Check that you are online and try again.'
+                  : 'Downloads, streams and cloud backups on your network will cause lag spikes. The fix is in your router: turn on Smart Queue Management (SQM), often called Smart QoS, Adaptive QoS or Cake, and set it to about 90% of your measured speeds. A router that lacks it is worth replacing if you play online a lot.'}
+            </p>
+          </div>
+        )}
+      </Section>
+
+      <Section title="Route check"
         aside={
           <Button icon={<Route size={15} />} busy={tracing} onClick={() => void runTrace()}>
             Check the route
@@ -339,6 +407,56 @@ export function NetworkPage(): React.JSX.Element {
                 )}
               </li>
             ))}
+          </ul>
+        )}
+      </Section>
+
+      <Section title="Ping during your games">
+        {settings && (
+          <div className="panel">
+            <SettingRow title="Record ping while Game Mode runs" help="Pings the server below once a second during every game and keeps a summary, so you can see which sessions were laggy and when.">
+              <Toggle
+                label="Record ping during games"
+                on={settings.matchPing}
+                onChange={(v) => void patchSettings({ matchPing: v, matchPingTarget: settings.matchPingTarget || (best && region(best.id)?.host) || regions[0]?.host || '' })}
+              />
+            </SettingRow>
+            {settings.matchPing && regions.length > 0 && (
+              <SettingRow title="Server to ping" help="Pick the region you usually play on.">
+                <Select
+                  label="Server to ping"
+                  value={settings.matchPingTarget}
+                  options={[
+                    ...regions.map((r) => ({ id: r.host, label: `${r.title} (${r.area})` })),
+                    ...(settings.matchPingTarget && !regions.some((r) => r.host === settings.matchPingTarget) ? [{ id: settings.matchPingTarget, label: settings.matchPingTarget }] : [])
+                  ]}
+                  onChange={(v) => void patchSettings({ matchPingTarget: v })}
+                />
+              </SettingRow>
+            )}
+          </div>
+        )}
+        {matches.length > 0 && (
+          <ul className="rows">
+            {matches.map((m) => {
+              const g = grade(m)
+              return (
+                <li key={m.at} className="row">
+                  <div className="row-text">
+                    <div className="row-title">{m.game}</div>
+                    <div className="row-help">
+                      {ago(m.at)} · {m.minutes} min · {label(m.target)}
+                    </div>
+                  </div>
+                  <span className="net-num">{ms(m.avg)}</span>
+                  <span className="net-sub">
+                    ±{ms(m.jitter)} · {m.loss}% loss
+                  </span>
+                  <span className="net-sub">{m.spikes ? `${m.spikes} spike${m.spikes === 1 ? '' : 's'}` : 'No spikes'}</span>
+                  <span className={`tag grade ${g}`}>{GRADE[g]}</span>
+                </li>
+              )
+            })}
           </ul>
         )}
       </Section>

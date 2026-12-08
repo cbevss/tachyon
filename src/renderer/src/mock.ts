@@ -17,7 +17,7 @@ import type {
   UpdateState
 } from '@shared/types'
 import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, PRESETS } from '@shared/catalog-meta'
-import type { BloatView, NetRegion, NetworkState, RegionResult } from '@shared/types'
+import type { BloatView, CheckItem, MatchPing, NetRegion, NetworkState, RegionResult } from '@shared/types'
 import meta from './mock-tweaks.json'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
@@ -90,6 +90,25 @@ export function createMockBridge(): Bridge {
   const regionPing: Record<string, number> = { 'us-east': 92, 'us-central': 101, 'us-west': 148, 'eu-west': 24, uk: 14, 'eu-fr': 19, 'eu-central': 21, 'eu-north': 38, me: 112, sg: 171, jp: 228, au: 0 }
   let netState: NetworkState = {}
   let monitor: ReturnType<typeof setInterval> | null = null
+  const matches: MatchPing[] = [
+    { at: Date.now() - 2 * 3_600_000, game: 'Counter-Strike 2', target: 'dynamodb.uk.example', minutes: 41, sent: 2460, received: 2458, loss: 0.1, min: 13, avg: 15.2, max: 61, jitter: 1.1, spikes: 2 },
+    { at: Date.now() - 26 * 3_600_000, game: 'VALORANT', target: 'dynamodb.uk.example', minutes: 37, sent: 2220, received: 2190, loss: 1.4, min: 14, avg: 29.8, max: 210, jitter: 12.5, spikes: 47 }
+  ]
+  const checks: CheckItem[] = [
+    {
+      id: 'display:\\\\.\\DISPLAY1',
+      title: 'Your display runs at 60 Hz but supports 165 Hz',
+      status: 'warn',
+      detail: 'Windows often leaves new monitors at 60 Hz. At 165 Hz every frame reaches your eyes up to 11 ms sooner and motion is far smoother.',
+      fix: { kind: 'refresh', label: 'Switch to 165 Hz', device: '\\\\.\\DISPLAY1', hz: 165 }
+    },
+    { id: 'memory:xmp', title: 'Memory runs at 4800 MT/s, the safe default for DDR5', status: 'warn', detail: 'Most gaming DDR5 kits are rated faster (often 6000), but run at the default until you turn on XMP or EXPO in the BIOS.' },
+    { id: 'gpu', title: 'AMD Radeon RX 7900 XT driver is 8 months old', status: 'warn', detail: 'New drivers carry fixes and performance work for recent games.', fix: { kind: 'link', label: 'Get the latest driver', url: 'https://www.amd.com/en/support/download/drivers.html' } },
+    { id: 'hvci', title: 'Memory Integrity is on', status: 'info', detail: 'Memory Integrity (HVCI) protects the kernel from bad drivers, but can lower game performance.', fix: { kind: 'page', label: 'Review in Optimize', page: 'optimize', focus: 'latency' } },
+    { id: 'net:wifi', title: 'You are on Wi-Fi', status: 'info', detail: 'A cable gives steadier ping.', fix: { kind: 'page', label: 'Check my connection', page: 'network' } },
+    { id: 'disk:space', title: '412 GB free on the system drive', status: 'ok', detail: 'Plenty of room for updates, the page file and shader caches.' },
+    { id: 'tweaks:key', title: 'Key gaming changes are on', status: 'ok', detail: 'Power plan, GPU scheduling, Windows Game Mode and background recording are set for games.' }
+  ]
   const bloat: BloatView[] = [
     { id: 'news', title: 'Microsoft News', description: 'News feed app that refreshes headlines in the background.', recommended: true, installed: true },
     { id: 'weather', title: 'Weather', description: 'MSN Weather, with its own live tile and background refresh.', recommended: true, installed: true },
@@ -306,6 +325,26 @@ export function createMockBridge(): Bridge {
     restoreDns: async () => {
       await wait(500)
       return (netState = {})
+    },
+    bufferbloatTest: async () => {
+      await wait(2500)
+      return {
+        idle: { sent: 20, received: 20, loss: 0, min: 13, avg: 14.2, max: 17, jitter: 0.8 },
+        download: { sent: 33, received: 33, loss: 0, min: 15, avg: 41.6, max: 88, jitter: 9.4, mbps: 512.3 },
+        upload: { sent: 33, received: 32, loss: 3, min: 19, avg: 126.4, max: 240, jitter: 31.2, mbps: 38.7 },
+        added: 112.2,
+        grade: 'C' as const
+      }
+    },
+    matchHistory: async () => matches,
+    checkup: async () => {
+      await wait(900)
+      return checks
+    },
+    setRefreshRate: async (device, hz) => {
+      await wait(500)
+      const c = checks.find((x) => x.id === `display:${device}`)
+      if (c) Object.assign(c, { status: 'ok', title: `Your display runs at its top refresh rate`, detail: `2560 × 1440 at ${hz} Hz.`, fix: undefined })
     },
     gameConnections: async () => (status.active ? [{ address: '155.133.248.34', port: 27017, exe: 'Counter-Strike 2' }] : []),
     bloatApps: async (refresh) => {

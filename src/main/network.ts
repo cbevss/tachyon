@@ -7,10 +7,12 @@
 // Wi-Fi, your ISP or the long haul), picking the fastest DNS, and the adapter and TCP/IP changes
 // in the Network category of Optimize.
 import { connect } from 'node:net'
+import { request } from 'node:https'
+import { randomBytes } from 'node:crypto'
 import { promises as dnsp, lookup } from 'node:dns'
 import { EventEmitter } from 'node:events'
-import type { DnsProvider, DnsResult, GameConnection, MonitorSample, NetRegion, PingSamples, RegionResult, TraceResult } from '@shared/types'
-import { isPrivateIp, median, pingStats } from '@shared/netstats'
+import type { BloatTestPhase, BloatTestResult, DnsProvider, DnsResult, GameConnection, MonitorSample, NetRegion, PingSamples, RegionResult, TraceResult } from '@shared/types'
+import { gradeBloat, isPrivateIp, median, pingStats } from '@shared/netstats'
 import { ps, psq } from './ps'
 
 /**
@@ -134,6 +136,86 @@ export async function scanRegions(count = 5): Promise<RegionResult[]> {
     })
   )
   return results.sort((a, b) => (a.avg ?? Infinity) - (b.avg ?? Infinity))
+}
+
+/* ---------------- Bufferbloat ---------------- */
+
+const SPEED_HOST = 'speed.cloudflare.com'
+
+/**
+ * Saturates the connection in one direction with four streams to Cloudflare's public speed test
+ * endpoint and returns how many bytes moved. Stops when `until` resolves.
+ */
+function saturate(direction: 'down' | 'up', until: Promise<void>): Promise<number> {
+  let bytes = 0
+  let stopped = false
+  const reqs: ReturnType<typeof request>[] = []
+  const chunk = randomBytes(64 * 1024)
+  const stream = (): void => {
+    if (stopped) return
+    const req =
+      direction === 'down'
+        ? request({ host: SPEED_HOST, path: '/__down?bytes=250000000', method: 'GET' }, (res) => {
+            res.on('data', (d: Buffer) => (bytes += d.length))
+            res.on('end', () => stream())
+            res.on('error', () => undefined)
+          })
+        : request({ host: SPEED_HOST, path: '/__up', method: 'POST', headers: { 'Content-Type': 'application/octet-stream' } }, (res) => res.resume())
+    req.on('error', () => undefined)
+    reqs.push(req)
+    if (direction === 'down') req.end()
+    else {
+      let sent = 0
+      const pump = (): void => {
+        if (stopped || sent > 200 * 1024 * 1024) return void req.end()
+        req.write(chunk, () => {
+          bytes += chunk.length
+          sent += chunk.length
+          pump()
+        })
+      }
+      pump()
+    }
+  }
+  for (let i = 0; i < 4; i++) stream()
+  return until.then(() => {
+    stopped = true
+    for (const r of reqs) r.destroy()
+    return bytes
+  })
+}
+
+async function pingFor(address: string, ms: number, everyMs: number, skipMs = 0): Promise<PingSamples> {
+  const out: PingSamples = []
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    const s = await tcpPing(address, 443, 1500)
+    if (Date.now() - t0 >= skipMs) out.push(s)
+    await wait(everyMs)
+  }
+  return out
+}
+
+/** Ping at rest, then while downloading, then while uploading. Takes about 20 seconds. */
+export async function bufferbloatTest(phaseMs = 8000): Promise<BloatTestResult> {
+  const address = await resolve(SPEED_HOST)
+  const idle = pingStats(await pingFor(address, 3000, 150))
+  const phase = async (direction: 'down' | 'up'): Promise<BloatTestPhase> => {
+    let done!: () => void
+    const until = new Promise<void>((r) => (done = r))
+    const bytesP = saturate(direction, until)
+    // The first moments are the connection ramping up, so they are not counted.
+    const samples = await pingFor(address, phaseMs, 200, 1500)
+    done()
+    const bytes = await bytesP
+    const mbps = bytes > 0 ? Math.round(((bytes * 8) / (phaseMs / 1000) / 1e6) * 10) / 10 : undefined
+    return { ...pingStats(samples), mbps }
+  }
+  const download = await phase('down')
+  const upload = await phase('up')
+  const deltas = [download.avg, upload.avg].filter((x): x is number => x !== undefined).map((x) => x - (idle.avg ?? x))
+  const added = idle.avg !== undefined && deltas.length ? Math.max(0, Math.round(Math.max(...deltas) * 10) / 10) : undefined
+  return { idle, download, upload, added, grade: gradeBloat(added) }
 }
 
 /* ---------------- Live monitor ---------------- */

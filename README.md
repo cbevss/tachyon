@@ -14,14 +14,14 @@ No subscription, no premium tier, no account, no telemetry. Every feature is in 
 
 ## What it does
 
-### Optimize: 67 reversible changes in 11 categories
+### Optimize: 68 reversible changes in 11 categories
 
 Tachyon reads the current value of everything it touches and backs it up before changing it. Turning a change off restores the exact value you had, not a guessed default. It can also create a System Restore point first.
 
 | Category | Changes |
 | --- | --- |
 | Power | Tachyon performance power plan, no power throttling, unparked CPU cores, USB selective suspend off, PCIe link power saving off, Fast Startup off, hibernation off |
-| Latency | Foreground scheduler priority, less CPU reserved for background multimedia, top multimedia priority for games, Windows Game Mode, global timer resolution, dynamic tick off, HPET not forced |
+| Latency | Foreground scheduler priority, less CPU reserved for background multimedia, top multimedia priority for games, Windows Game Mode, global timer resolution, dynamic tick off, HPET not forced, Memory Integrity off (advanced) |
 | Graphics | Hardware-accelerated GPU scheduling, windowed game optimizations, background recording off, Game Bar overlay off, fullscreen optimizations off, MSI mode for the GPU, AMD ULPS off, NVIDIA performance profile, NVIDIA telemetry off |
 | Input | Mouse acceleration off, fastest key repeat, no Sticky Keys pop-ups |
 | Network | Nagle's algorithm off, network throttling off, TCP stack tuning, adapter power saving off, low-latency adapter settings (interrupt moderation, flow control and large send offload off), Cloudflare DNS, reserved QoS bandwidth released, no peer-to-peer update sharing |
@@ -34,6 +34,16 @@ Tachyon reads the current value of everything it touches and backs it up before 
 
 Changes that only fit some PCs are marked Situational or Advanced, and ones Windows needs a restart for are marked too. Hardware-specific changes (NVIDIA, AMD) only show as available on PCs that have that hardware.
 
+### Checkup
+
+Scans for the setup mistakes that cost the most frames and milliseconds, and fixes what can be fixed from Windows:
+
+- Monitors running below their top refresh rate, with a one-click switch (a 144 Hz monitor left at 60 Hz is the most common one).
+- Memory running at its default speed because XMP or EXPO is off, and single-stick memory running in single channel.
+- GPU drivers more than six months old, with a link to the NVIDIA, AMD or Intel download page.
+- Memory Integrity on, Windows on a hard drive, a nearly full system drive, a pending restart, Wi-Fi instead of a cable, too many startup apps, and key gaming changes still off.
+- A mouse polling rate tester.
+
 ### Network
 
 Find out where your ping comes from and cut the delay this PC adds.
@@ -41,6 +51,8 @@ Find out where your ping comes from and cut the delay this PC adds.
 - **Game region test:** times a connection to cloud data centers in 19 regions, where most online games host their servers, and grades each on ping, jitter and packet loss.
 - **Live connection:** watch ping, jitter and loss once a second while you play, against a region, any server, or the servers your running game is connected to.
 - **Route check:** traces the path hop by hop and tells you whether the delay comes from your Wi-Fi or router, your ISP, or the distance to the server.
+- **Lag under load:** a bufferbloat test that measures ping at rest and while your connection is fully busy downloading and uploading, graded A+ to F, with what to change on your router.
+- **Ping during your games:** records ping, jitter, loss and lag spikes once a second while Game Mode runs, and keeps a history per game session.
 - **Fastest DNS:** times lookups of game and launcher addresses through your current DNS, Cloudflare, Google, Quad9 and OpenDNS, and switches to the fastest. Your previous DNS is saved and can be put back.
 - **Network priority per game:** in Games, Windows tags the game's packets as Expedited Forwarding (DSCP 46), so your router and Wi-Fi send them ahead of downloads and streams on the same connection.
 
@@ -80,6 +92,7 @@ Copy a share code (it starts with `TCHY1.`) and paste it anywhere. Whoever paste
 ### Also
 
 - Per-game settings: high priority, fullscreen optimizations off, network priority and the fast GPU on laptops with two GPUs.
+- Hotkeys that toggle Game Mode and run Quick boost from inside a game.
 - Startup apps manager.
 - Live readings for processor load, memory, standby cache and timer resolution.
 - Automatic updates from GitHub releases.

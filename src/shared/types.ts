@@ -209,6 +209,13 @@ export interface AppSettings {
   standbyCleaner: boolean
   standbyThresholdMb: number
   freeMemoryThresholdMb: number
+  /** Electron accelerator, such as Ctrl+Shift+G. Empty when off. */
+  hotkeyGameMode: string
+  hotkeyBoost: string
+  /** Record ping, jitter and loss while Game Mode runs. */
+  matchPing: boolean
+  /** Server or region host pinged during games. */
+  matchPingTarget: string
 }
 
 export interface Profile {
@@ -350,4 +357,87 @@ export interface BloatResult {
   error?: string
   /** For reinstall: whether Windows still had the files, or the Store had to be opened. */
   via?: 'local' | 'store'
+}
+
+export interface BloatTestPhase extends PingStats {
+  mbps?: number
+}
+
+export interface BloatTestResult {
+  idle: PingStats
+  download: BloatTestPhase
+  upload: BloatTestPhase
+  /** Extra delay under load, in ms: the worse of download and upload. */
+  added?: number
+  grade: 'A+' | 'A' | 'B' | 'C' | 'D' | 'F' | '?'
+}
+
+export interface MatchPing extends PingStats {
+  at: number
+  game: string
+  target: string
+  minutes: number
+  /** Probes more than 50 ms above the median. */
+  spikes: number
+}
+
+/* ---------------- Checkup ---------------- */
+
+export type CheckStatus = 'ok' | 'warn' | 'info'
+
+export type CheckFix =
+  | { kind: 'tweaks'; label: string; ids: string[] }
+  | { kind: 'refresh'; label: string; device: string; hz: number }
+  | { kind: 'page'; label: string; page: string; focus?: string }
+  | { kind: 'link'; label: string; url: string }
+  | { kind: 'restart'; label: string }
+
+export interface CheckItem {
+  id: string
+  title: string
+  status: CheckStatus
+  detail: string
+  fix?: CheckFix
+}
+
+export interface DisplayFact {
+  device: string
+  name: string
+  width: number
+  height: number
+  hz: number
+  maxHz: number
+}
+
+export interface MemoryFact {
+  /** Current speed in MT/s. */
+  configured: number
+  /** Speed the module reports in its standard (JEDEC) profile. */
+  rated: number
+  /** 26 DDR4, 34 DDR5, 0 unknown. */
+  type: number
+  capacityGb: number
+}
+
+export interface GpuFact {
+  name: string
+  driverVersion: string
+  /** ISO date. */
+  driverDate?: string
+}
+
+/** Raw readings the checkup is judged on. */
+export interface CheckupFacts {
+  displays: DisplayFact[]
+  memory: MemoryFact[]
+  gpus: GpuFact[]
+  hvci: boolean
+  systemDiskType: 'SSD' | 'HDD' | 'Unknown'
+  systemFreeGb: number
+  systemSizeGb: number
+  rebootPending: boolean
+  wifi: boolean
+  ethernet: boolean
+  startupEnabled: number
+  uptimeDays: number
 }
