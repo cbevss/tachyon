@@ -1,6 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { TachyonApi, ApiEvent } from '@shared/api'
 import { API_METHODS } from '@shared/api'
@@ -722,7 +723,14 @@ const api: TachyonApi = {
     else win.close()
   },
   restartPc: async () => {
-    await ps.run(`Start-Process -FilePath 'shutdown.exe' -ArgumentList '/r','/t','5','/c','Restarting to finish Tachyon optimizations' -WindowStyle Hidden; return $true`)
+    // Run directly rather than through Start-Process, which joined the arguments without quoting
+    // the comment, so shutdown.exe printed its help and did nothing.
+    const exe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'shutdown.exe')
+    await new Promise<void>((resolve, reject) =>
+      execFile(exe, ['/r', '/t', '5', '/d', 'p:4:1', '/c', 'Restarting to finish Tachyon optimizations'], { windowsHide: true }, (err, stdout, stderr) =>
+        err ? reject(new Error(`Windows would not restart: ${(stderr || stdout).trim().split(/\r?\n/)[0] || err.message}`)) : resolve()
+      )
+    )
   }
 }
 

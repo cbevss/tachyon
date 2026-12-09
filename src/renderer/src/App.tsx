@@ -132,7 +132,7 @@ function GameModeBeacon(): React.JSX.Element | null {
 }
 
 function Banners(): React.JSX.Element {
-  const { sys, update, rebootNeeded, confirm } = useApp()
+  const { sys, update, rebootNeeded, confirm, toast } = useApp()
   return (
     <div className="banners">
       {sys && !sys.isAdmin && (
@@ -160,7 +160,10 @@ function Banners(): React.JSX.Element {
                   confirm: 'Restart now'
                 })
               )
-                void api.restartPc()
+                api.restartPc().then(
+                  () => toast('Restarting in 5 seconds'),
+                  (e: Error) => toast(e.message, 'error')
+                )
             }}
           >
             Restart PC

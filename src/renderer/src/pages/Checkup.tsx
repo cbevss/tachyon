@@ -39,7 +39,10 @@ export function Checkup(): React.JSX.Element {
     setFixing(it.id)
     try {
       if (f.kind === 'restart') {
-        if (await confirm({ title: 'Restart now?', body: 'Save your work first. Windows restarts in 5 seconds.', confirm: 'Restart', danger: true })) await api.restartPc()
+        if (await confirm({ title: 'Restart now?', body: 'Save your work first. Windows restarts in 5 seconds.', confirm: 'Restart', danger: true })) {
+          await api.restartPc()
+          toast('Restarting in 5 seconds')
+        }
       } else if (f.kind === 'refresh') {
         await api.setRefreshRate(f.device, f.hz)
         toast(`Switched to ${f.hz} Hz`)
