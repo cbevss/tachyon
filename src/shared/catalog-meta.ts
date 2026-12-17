@@ -14,7 +14,9 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'debloat', title: 'Debloat', blurb: 'Background scans, promoted apps and OEM extras Windows adds on its own.' }
 ]
 
-const RECOMMENDED = [
+/** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
+export const RECOMMENDED = [
+  'latency.fth',
   'power.plan',
   'power.throttling',
   'power.usb',
@@ -50,6 +52,8 @@ const RECOMMENDED = [
   'privacy.widgets',
   'privacy.edge',
   'privacy.feedback',
+  'privacy.typing',
+  'privacy.lockscreen',
   'visuals.menudelay',
   'visuals.startupdelay',
   'updates.drivers',
@@ -99,9 +103,11 @@ export const DEBLOAT_TWEAKS = [
   'privacy.bgapps',
   'privacy.tips',
   'privacy.wer',
+  'privacy.lockscreen',
   'graphics.gamedvr',
   'services.sysmain',
   'services.unused',
+  'services.xbox',
   'net.do',
   'updates.store'
 ]
@@ -119,7 +125,7 @@ export const PRESETS: PresetDef[] = [
   {
     id: 'recommended',
     title: 'Recommended',
-    description: 'Every change that helps nearly every gaming PC and has no real downside.',
+    description: 'Every change that suits this PC, picked from its hardware and Windows setup. Nothing here has a real downside for you.',
     tweaks: RECOMMENDED
   },
   {
@@ -127,12 +133,6 @@ export const PRESETS: PresetDef[] = [
     title: 'Competitive',
     description: 'Recommended plus the deeper latency and background cuts. For desktops dedicated to games.',
     tweaks: COMPETITIVE
-  },
-  {
-    id: 'laptop',
-    title: 'Laptop',
-    description: 'Recommended without the changes that cost battery life.',
-    tweaks: RECOMMENDED.filter((t) => !['power.plan', 'power.usb', 'latency.hpet'].includes(t))
   },
   {
     id: 'debloat',
@@ -171,6 +171,8 @@ export const PRESETS: PresetDef[] = [
       'privacy.edge',
       'privacy.wer',
       'privacy.feedback',
+      'privacy.typing',
+      'privacy.lockscreen',
       'graphics.nvtelemetry',
       'net.do'
     ]

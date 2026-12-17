@@ -172,13 +172,24 @@ export function ConfirmHost(): React.JSX.Element | null {
   return (
     <Modal
       title={c.title}
-      onClose={() => c.resolve(false)}
+      onClose={() => c.resolve('cancel')}
       footer={
         <>
-          <Button onClick={() => c.resolve(false)}>Cancel</Button>
-          <Button variant={c.danger ? 'danger' : 'primary'} onClick={() => c.resolve(true)}>
-            {c.confirm}
-          </Button>
+          <Button onClick={() => c.resolve('cancel')}>Cancel</Button>
+          {c.alt ? (
+            <>
+              <Button variant={c.danger ? 'danger' : 'quiet'} onClick={() => c.resolve('confirm')}>
+                {c.confirm}
+              </Button>
+              <Button variant="primary" onClick={() => c.resolve('alt')}>
+                {c.alt}
+              </Button>
+            </>
+          ) : (
+            <Button variant={c.danger ? 'danger' : 'primary'} onClick={() => c.resolve('confirm')}>
+              {c.confirm}
+            </Button>
+          )}
         </>
       }
     >

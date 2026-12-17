@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { CATEGORIES, PRESETS } from '@shared/catalog-meta'
+import { CATEGORIES } from '@shared/catalog-meta'
+import { pcTraits } from '@shared/advice'
 import { api } from '../bridge'
 import { Cone, type ConeSegment } from '../components/Cone'
 import { ago, clock, fmtBytes, useApp } from '../state'
@@ -22,14 +23,15 @@ export function Overview(): React.JSX.Element {
   const on = segments.reduce((s, x) => s + x.on, 0)
   const total = segments.reduce((s, x) => s + x.total, 0)
 
-  const rec = PRESETS[0]
-  const recLeft = tweaks.filter((t) => rec.tweaks.includes(t.id) && t.state !== 'applied' && t.state !== 'unsupported')
+  // Recommended is worked out per PC: see shared/advice.ts.
+  const recLeft = tweaks.filter((t) => t.advice.level === 'recommended' && t.state !== 'applied' && t.state !== 'unsupported')
 
   const applyRecommended = async (): Promise<void> => {
     const ok = await confirm({
       title: `Apply ${recLeft.length} recommended changes?`,
       body: (
         <>
+          <p>These are the changes that suit this PC{sys ? ` (${pcTraits(sys).slice(0, 3).join(', ').toLowerCase()})` : ''}.</p>
           <p>Tachyon backs up every value before it changes it, and creates a restore point first if that is turned on in Settings.</p>
           <p>You can turn any change off again from Optimize.</p>
         </>
@@ -170,6 +172,8 @@ export function Overview(): React.JSX.Element {
             <dd>{sys ? `${sys.ramGb} GB` : '–'}</dd>
             <dt>Windows</dt>
             <dd>{sys ? `${sys.os}, build ${sys.build}` : '–'}</dd>
+            <dt>Tuned for</dt>
+            <dd>{sys ? pcTraits(sys).join(', ') : '–'}</dd>
             <dt>Up for</dt>
             <dd>{stats ? clock(stats.uptime * 1000) : '–'}</dd>
           </dl>

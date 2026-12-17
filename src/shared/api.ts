@@ -98,6 +98,8 @@ export interface TachyonApi {
 
   updateState(): Promise<UpdateState>
   checkForUpdates(): Promise<UpdateState>
+  /** Downloads an update that was found while automatic downloads are off. */
+  downloadUpdate(): Promise<UpdateState>
   installUpdate(): Promise<void>
 
   copy(text: string): Promise<void>
@@ -164,6 +166,7 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'activity',
   'updateState',
   'checkForUpdates',
+  'downloadUpdate',
   'installUpdate',
   'copy',
   'paste',

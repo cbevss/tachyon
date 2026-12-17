@@ -159,6 +159,77 @@ export const BOOST_TASKS: BoostTask[] = [
       return @{ message = $(if ($done.Count) { 'Trimmed ' + ($done -join ', ') } else { 'No SSD volumes found' }) }`,
     900_000
   ),
+  psTask(
+    {
+      id: 'clean.winsxs',
+      title: 'Clean up old Windows components',
+      description: 'Removes superseded versions of Windows components left behind by updates. Often frees several gigabytes. Takes a few minutes, and installed updates can no longer be uninstalled afterwards.',
+      slow: true
+    },
+    String.raw`
+      $before = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
+      $r = Invoke-Native 'dism.exe' @('/Online', '/Cleanup-Image', '/StartComponentCleanup', '/NoRestart')
+      if ($r.code -ne 0 -and $r.code -ne 3010) { throw "Windows could not clean up its components (code $($r.code))" }
+      $after = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
+      return @{ freed = [math]::Max([int64]0, [int64]$after - [int64]$before) }`,
+    2_700_000
+  ),
+  psTask(
+    {
+      id: 'sys.repair',
+      title: 'Check and repair Windows files',
+      description: 'Runs the Windows component repair (DISM) and the system file checker (SFC), which replace corrupted system files. Fixes crashes and odd behavior after bad updates or power cuts. Takes 10 to 30 minutes.',
+      slow: true
+    },
+    String.raw`
+      $d = Invoke-Native 'dism.exe' @('/Online', '/Cleanup-Image', '/RestoreHealth', '/NoRestart')
+      $s = Invoke-Native 'sfc.exe' @('/scannow')
+      if ($d.code -ne 0 -and $d.code -ne 3010 -and $s.code -ne 0) { throw "The repair did not finish (DISM code $($d.code), SFC code $($s.code)). Check your internet connection and try again." }
+      # SFC prints UTF-16 text; its exit code is the reliable signal.
+      return @{ message = $(if ($s.code -eq 0) { 'Windows files checked and repaired where needed' } else { 'Component store repaired. SFC could not fix everything; run it again after a restart.' }) }`,
+    3_600_000
+  ),
+  psTask(
+    {
+      id: 'sys.wureset',
+      title: 'Reset Windows Update',
+      description: 'Stops the update services, sets aside the update download and signature stores so Windows rebuilds them, and starts the services again. Fixes updates that are stuck downloading or fail with the same error every time.',
+      destructive: true,
+      slow: true
+    },
+    String.raw`
+      $names = @('wuauserv', 'BITS', 'cryptsvc', 'UsoSvc')
+      $running = @($names | Where-Object { (Get-Service $_ -ErrorAction SilentlyContinue).Status -eq 'Running' })
+      foreach ($s in $names) { Stop-Service $s -Force -ErrorAction SilentlyContinue }
+      $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+      $done = @()
+      try {
+        foreach ($d in @("$env:SystemRoot\SoftwareDistribution", "$env:SystemRoot\System32\catroot2")) {
+          if (-not (Test-Path -LiteralPath $d)) { continue }
+          # Only the newest set-aside copy is kept, so repeated resets do not fill the disk.
+          Get-ChildItem -LiteralPath (Split-Path $d) -Directory -Filter "$(Split-Path $d -Leaf).tachyon-*" -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+          try { Rename-Item -LiteralPath $d -NewName "$(Split-Path $d -Leaf).tachyon-$stamp" -ErrorAction Stop; $done += (Split-Path $d -Leaf) } catch {}
+        }
+      } finally { foreach ($s in $running) { Start-Service $s -ErrorAction SilentlyContinue } }
+      if ($done.Count -eq 0) { throw 'Windows would not release the update folders. Restart your PC and try again.' }
+      return @{ message = 'Windows Update was reset. Check for updates in Settings to rebuild it.' }`,
+    600_000
+  ),
+  psTask(
+    {
+      id: 'net.ipreset',
+      title: 'Reset the network stack',
+      description: 'Resets TCP/IP settings to their defaults, releases and renews your address and clears the DNS cache. Fixes connection problems that survive a router restart. Needs a restart, and drops the connection for a moment.',
+      destructive: true
+    },
+    String.raw`
+      Assert-Native 'netsh.exe' @('int', 'ip', 'reset') | Out-Null
+      Invoke-Native 'netsh.exe' @('int', 'ipv6', 'reset') | Out-Null
+      Invoke-Native 'ipconfig.exe' @('/release') | Out-Null
+      Invoke-Native 'ipconfig.exe' @('/renew') | Out-Null
+      Clear-DnsClientCache -ErrorAction SilentlyContinue
+      return @{ message = 'Restart your PC to finish the reset' }`
+  ),
   {
     id: 'sys.restorepoint',
     title: 'Create a restore point',
@@ -187,7 +258,8 @@ export const BUILTIN_GROUPS: BoostGroup[] = [
     schedule: 'manual',
     builtin: true
   },
-  { id: 'network', title: 'Network refresh', tasks: ['net.flush'], schedule: 'manual', builtin: true }
+  { id: 'network', title: 'Network refresh', tasks: ['net.flush'], schedule: 'manual', builtin: true },
+  { id: 'repair', title: 'Repair Windows', tasks: ['sys.restorepoint', 'sys.repair', 'clean.winsxs'], schedule: 'manual', builtin: true }
 ]
 
 export const SCHEDULE_MS: Partial<Record<BoostGroup['schedule'], number>> = {

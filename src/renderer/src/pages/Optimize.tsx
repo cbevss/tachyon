@@ -6,7 +6,7 @@ import { useApp } from '../state'
 import { Button, Empty, PageHead, Segmented } from '../ui'
 import { TweakRow, useBulkToggle, useTweakToggle } from '../components/TweakList'
 
-type Show = 'all' | 'on' | 'off'
+type Show = 'all' | 'rec' | 'on' | 'off'
 
 export function Optimize(): React.JSX.Element {
   const { tweaks, focus, refreshTweaks, tweaksLoading, busy } = useApp()
@@ -19,6 +19,7 @@ export function Optimize(): React.JSX.Element {
   }, [focus])
 
   const match = (t: TweakView): boolean => {
+    if (show === 'rec' && (t.advice.level !== 'recommended' || t.state === 'unsupported')) return false
     if (show === 'on' && t.state !== 'applied' && t.state !== 'partial') return false
     if (show === 'off' && (t.state === 'applied' || t.state === 'unsupported')) return false
     if (!q) return true
@@ -75,6 +76,7 @@ export function Optimize(): React.JSX.Element {
               onChange={setShow}
               options={[
                 { id: 'all', label: 'All' },
+                { id: 'rec', label: 'For this PC' },
                 { id: 'on', label: 'On' },
                 { id: 'off', label: 'Off' }
               ]}

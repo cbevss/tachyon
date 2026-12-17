@@ -46,7 +46,13 @@ export async function check(): Promise<UpdateState> {
 }
 
 export async function download(): Promise<void> {
-  if (app.isPackaged && state.status === 'available') await autoUpdater.downloadUpdate()
+  if (!app.isPackaged || state.status !== 'available') return
+  set({ status: 'downloading', progress: 0 })
+  try {
+    await autoUpdater.downloadUpdate()
+  } catch (e) {
+    set({ status: 'error', error: (e as Error).message })
+  }
 }
 
 export function install(): void {

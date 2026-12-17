@@ -1,0 +1,113 @@
+// Works out how well each change fits this PC from its hardware and Windows setup.
+//
+// Every change gets one of three levels:
+//   recommended  helps this PC and has no real downside here
+//   neutral      situational; the user's call
+//   avoid        not recommended on this PC, with the reason shown before it is turned on
+import type { Advice, SystemInfo } from './types'
+import { RECOMMENDED } from './catalog-meta'
+
+type Rule = (s: SystemInfo) => string | false | null | undefined
+
+const gb = (n: number): string => `${n} GB`
+
+const onBattery: Rule = (s) => s.isLaptop && 'This is a laptop.'
+
+/** Reasons not to turn a change on. The first rule that returns text wins. */
+const AVOID: Record<string, Rule[]> = {
+  'power.plan': [
+    (s) => s.isLaptop && 'This is a laptop. The plan holds the processor at full speed all the time, which drains the battery and keeps it hot even on the desktop. Game Mode already switches to it while you play.',
+    (s) => s.virtualMachine && 'This is a virtual machine. The host PC controls processor power, so the plan changes nothing here.'
+  ],
+  'power.parking': [(s) => onBattery(s) && 'This is a laptop. Keeping every core awake costs battery life and heat for a gain you only feel in games, where Game Mode already does it.'],
+  'power.aspm': [(s) => onBattery(s) && 'This is a laptop. PCIe power saving is a large part of its idle battery life.'],
+  'power.usb': [(s) => onBattery(s) && 'This is a laptop. USB devices that never sleep shorten battery life and can stop it reaching its deepest sleep state.'],
+  'power.throttling': [(s) => onBattery(s) && 'This is a laptop. Power throttling is how Windows stretches the battery when apps sit in the background.'],
+  'power.hibernate': [(s) => onBattery(s) && 'This is a laptop. Hibernation is what saves your open work when the battery runs out.'],
+  'latency.dyntick': [
+    (s) => onBattery(s) && 'This is a laptop. With dynamic tick off the processor wakes a thousand times a second even when idle, which costs battery.',
+    (s) => s.virtualMachine && 'This is a virtual machine, where timer changes are handled by the host and can make timing worse.'
+  ],
+  'latency.hvci': [
+    (s) =>
+      `Memory Integrity blocks malicious drivers from taking over Windows. ${
+        modernCpu(s.cpu) ? `Your ${shortCpu(s.cpu)} handles it in hardware, so turning it off gains very little speed.` : 'Turning it off trades real protection for a small speed gain.'
+      } Some anti-cheat systems also require it.`
+  ],
+  'graphics.hags': [
+    (s) => s.vramGb > 0 && s.vramGb <= 4 && `Your graphics card has ${gb(s.vramGb)} of video memory. GPU scheduling uses a little more of it, which causes stutter on cards this size.`
+  ],
+  'graphics.msi': [(s) => s.virtualMachine && 'This is a virtual machine. Its graphics adapter is emulated, so interrupt changes can stop it working.'],
+  'memory.compression': [
+    (s) => s.ramGb <= 16 && `This PC has ${gb(s.ramGb)} of memory. Compression is what keeps games and browsers out of the much slower page file when memory runs short.`
+  ],
+  'memory.pagingexec': [(s) => s.ramGb < 16 && `This PC has ${gb(s.ramGb)} of memory. Pinning Windows itself in memory leaves less for your game.`],
+  'services.sysmain': [(s) => s.systemDisk === 'HDD' && 'Windows is installed on a hard drive. SysMain preloads the apps you use so they do not wait on the slow disk.'],
+  'services.spooler': [(s) => s.printers > 0 && `${s.printers === 1 ? 'A printer is' : `${s.printers} printers are`} installed on this PC. Printing stops working while this is on.`],
+  'services.xbox': [(s) => s.xboxApp && 'The Xbox app is installed on this PC, so you likely use the services this turns off.'],
+  'debloat.onedrive': [
+    (s) => s.oneDriveFolders && 'Your Desktop or Documents folder is stored in OneDrive. Turning OneDrive off stops them syncing, and files that only exist in the cloud will not open.'
+  ],
+  'debloat.oem': [(s) => s.isLaptop && 'This is a laptop. Makers deliver the fan, battery and hotkey software through the mechanism this blocks.'],
+  'updates.defer': [(s) => s.insider && 'This PC runs a Windows Insider Preview build. Preview builds expire, so delaying their updates can leave you on a build that stops booting.'],
+  'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
+}
+
+const MANAGED_PREFIXES = ['privacy.', 'updates.', 'debloat.']
+const managed: Rule = (s) => s.managed && 'This PC is joined to a work or school domain. Your organization sets these policies and may undo the change or flag it.'
+
+/** Changes that are worth turning on because of what this PC is. */
+const PROMOTE: Record<string, Rule> = {
+  'power.parking': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save, so cores can stay awake.',
+  'power.aspm': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
+  'memory.pagingexec': (s) => s.ramGb >= 16 && `${gb(s.ramGb)} of memory is plenty to keep Windows itself in RAM.`,
+  'graphics.ulps': (s) => s.gpuVendors.includes('amd') && 'AMD graphics found.',
+  'graphics.nvidia': (s) => s.gpuVendors.includes('nvidia') && 'NVIDIA graphics found.',
+  'privacy.bgapps': (s) => s.ramGb <= 8 && `With ${gb(s.ramGb)} of memory, every background app takes room from your game.`,
+  'visuals.effects': (s) => integratedOnly(s) && 'Integrated graphics: fewer desktop effects leave more of it for games.',
+  'visuals.transparency': (s) => integratedOnly(s) && 'Integrated graphics: fewer desktop effects leave more of it for games.'
+}
+
+function integratedOnly(s: SystemInfo): boolean {
+  return s.gpuVendors.length > 0 && s.vramGb > 0 && s.vramGb <= 2
+}
+
+/** Intel 8th gen and Ryzen 3000 onward run Memory Integrity checks in hardware (MBEC/GMET). */
+export function modernCpu(cpu: string): boolean {
+  const ryzen = /Ryzen\s+\w*\s*\d\s+(?:PRO\s+)?(\d{4,5})/i.exec(cpu)
+  if (ryzen) return Number(ryzen[1]) >= 3000
+  if (/Core\s*\(TM\)\s*Ultra|Core\s+Ultra/i.test(cpu)) return true
+  const intel = /i[3579]-(\d{4,5})/i.exec(cpu)
+  if (intel) return Number(intel[1].length === 4 ? intel[1][0] : intel[1].slice(0, 2)) >= 8
+  return false
+}
+
+function shortCpu(cpu: string): string {
+  return cpu.replace(/\((R|TM)\)/gi, '').replace(/\s+\d+-Core Processor.*$/i, '').replace(/\s+CPU.*$/i, '').replace(/\s+/g, ' ').trim()
+}
+
+export function advise(id: string, sys: SystemInfo | null | undefined): Advice {
+  if (!sys) return { level: RECOMMENDED.includes(id) ? 'recommended' : 'neutral' }
+  for (const rule of AVOID[id] ?? []) {
+    const reason = rule(sys)
+    if (reason) return { level: 'avoid', reason }
+  }
+  if (MANAGED_PREFIXES.some((p) => id.startsWith(p))) {
+    const reason = managed(sys)
+    if (reason) return { level: 'avoid', reason }
+  }
+  const promoted = PROMOTE[id]?.(sys)
+  if (promoted) return { level: 'recommended', reason: promoted }
+  return { level: RECOMMENDED.includes(id) ? 'recommended' : 'neutral' }
+}
+
+/** The facts the advice is based on, as short labels for the interface. */
+export function pcTraits(s: SystemInfo): string[] {
+  const out = [s.virtualMachine ? 'Virtual machine' : s.isLaptop ? 'Laptop' : 'Desktop']
+  out.push(`${gb(s.ramGb)} memory`)
+  if (s.vramGb > 0) out.push(`${gb(s.vramGb)} video memory`)
+  if (s.systemDisk !== 'Unknown') out.push(`Windows on ${s.systemDisk === 'SSD' ? 'an SSD' : 'a hard drive'}`)
+  out.push(s.win11 ? (s.insider ? 'Windows 11 Insider Preview' : 'Windows 11') : 'Windows 10')
+  if (s.managed) out.push('Work or school PC')
+  return out
+}

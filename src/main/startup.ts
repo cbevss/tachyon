@@ -48,6 +48,8 @@ export async function listStartup(): Promise<StartupItem[]> {
     }
     return ,$items`)
   const list = Array.isArray(r) ? r : r ? [r] : []
+  // Some apps register under a name with a random suffix or their file name; show the readable part.
+  for (const i of list) i.name = i.name.replace(/_[0-9A-F]{16,}$/i, '').replace(/\.exe$/i, '').replace(/^MicrosoftEdgeAutoLaunch$/, 'Microsoft Edge')
   return list.sort((a, b) => a.name.localeCompare(b.name))
 }
 

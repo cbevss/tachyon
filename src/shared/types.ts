@@ -34,6 +34,13 @@ export interface TweakMeta {
   warning?: string
 }
 
+/** How well a change fits this PC, worked out from its hardware and Windows setup. */
+export interface Advice {
+  level: 'recommended' | 'neutral' | 'avoid'
+  /** Why, in a sentence. Always present for 'avoid'. */
+  reason?: string
+}
+
 export type TweakState = 'applied' | 'off' | 'partial' | 'unsupported' | 'unknown'
 
 export interface TweakStatus {
@@ -47,6 +54,7 @@ export interface TweakView extends TweakMeta {
   state: TweakState
   error?: string
   hasBackup: boolean
+  advice: Advice
 }
 
 export interface ApplyResult {
@@ -186,6 +194,24 @@ export interface SystemInfo {
   isAdmin: boolean
   isLaptop: boolean
   gpuVendors: ('nvidia' | 'amd' | 'intel' | 'other')[]
+  /** Dedicated memory of the largest graphics card, in GB. 0 when unknown. */
+  vramGb: number
+  /** What Windows is installed on. */
+  systemDisk: 'SSD' | 'HDD' | 'Unknown'
+  win11: boolean
+  /** Windows Insider Preview build. */
+  insider: boolean
+  /** Joined to a work or school domain. */
+  managed: boolean
+  hasBattery: boolean
+  /** Desktop or Documents live inside the OneDrive folder. */
+  oneDriveFolders: boolean
+  /** Real printers installed (PDF and XPS writers are not counted). */
+  printers: number
+  /** The Xbox app or Game Pass is installed. */
+  xboxApp: boolean
+  bluetooth: boolean
+  virtualMachine: boolean
 }
 
 export interface LiveStats {

@@ -7,7 +7,8 @@ import { Impact, Toggle } from '../ui'
 export function useTweakToggle(): (t: TweakView, on: boolean) => Promise<void> {
   const { setTweaks, confirm } = useApp()
   return async (t, on) => {
-    if (on && (t.warning || t.risk === 'advanced')) {
+    // A change that is not recommended here gets the fuller warning from setTweaks instead.
+    if (on && t.advice.level !== 'avoid' && (t.warning || t.risk === 'advanced')) {
       const ok = await confirm({
         title: `Turn on ${t.title.toLowerCase()}?`,
         body: <p>{t.warning ?? 'This is an advanced change. It helps on most PCs, but on some hardware it can cause problems. You can turn it off again here.'}</p>,
@@ -26,7 +27,9 @@ export function useBulkToggle(): (items: TweakView[], on: boolean, title: string
     const ids = items.filter((t) => t.state !== 'unsupported' && (on ? t.state !== 'applied' : t.state === 'applied' || t.state === 'partial')).map((t) => t.id)
     if (!ids.length) return
     const risky = on ? items.filter((t) => ids.includes(t.id) && (t.warning || t.risk === 'advanced')) : []
-    const ok = await confirm({
+    // When some are not recommended here, the warning from setTweaks is the confirmation.
+    const flagged = on && items.some((t) => ids.includes(t.id) && t.advice.level === 'avoid')
+    const ok = flagged || await confirm({
       title: `${on ? 'Turn on' : 'Turn off'} ${ids.length} ${title} changes?`,
       body: (
         <>
@@ -52,6 +55,8 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
           {t.risk === 'moderate' && <span className="tag">Situational</span>}
           {t.reboot && <span className="tag">Needs restart</span>}
           {t.state === 'partial' && <span className="tag accent">Partly on</span>}
+          {!unsupported && t.advice.level === 'avoid' && <span className="tag warn">Not recommended for this PC</span>}
+          {!unsupported && t.advice.level === 'recommended' && t.state !== 'applied' && <span className="tag accent">Recommended</span>}
           {unsupported && (
             <span className="tag">
               {CONNECTION_ONLY.wifi.includes(t.id) ? 'Only while on Wi-Fi' : CONNECTION_ONLY.ethernet.includes(t.id) ? 'Only while on a cable' : 'Not available on this PC'}
@@ -59,6 +64,7 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
           )}
         </div>
         <p className="tweak-desc">{t.description}</p>
+        {!unsupported && t.advice.reason && <p className={`tweak-advice${t.advice.level === 'avoid' ? ' avoid' : ''}`}>{t.advice.reason}</p>}
         {t.error && <p className="tweak-error">{t.error}</p>}
       </div>
       <Toggle label={t.title} on={t.state === 'applied'} busy={busy} disabled={unsupported} onChange={onToggle} />

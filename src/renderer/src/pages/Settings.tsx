@@ -19,6 +19,7 @@ export function SettingsPage(): React.JSX.Element {
       case 'checking':
         return 'Checking for updates…'
       case 'available':
+        return `${update.version ?? 'An update'} is available.`
       case 'downloading':
         return `Downloading ${update.version ?? 'the update'}${update.progress ? `, ${Math.round(update.progress)}%` : ''}`
       case 'ready':
@@ -48,6 +49,10 @@ export function SettingsPage(): React.JSX.Element {
           {update?.status === 'ready' ? (
             <Button variant="primary" onClick={() => void api.installUpdate()}>
               Restart and update
+            </Button>
+          ) : update?.status === 'available' ? (
+            <Button variant="primary" onClick={async () => setUpdate(await api.downloadUpdate())}>
+              Download {update.version ?? 'update'}
             </Button>
           ) : (
             <Button

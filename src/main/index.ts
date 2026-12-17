@@ -36,7 +36,8 @@ import * as net from './network'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl } from './debloat'
 import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
 import { countSpikes, pingStats } from '@shared/netstats'
-import type { MatchPing, SystemInfo } from '@shared/types'
+import { advise } from '@shared/advice'
+import type { MatchPing, NetworkState, SystemInfo } from '@shared/types'
 
 const hidden = process.argv.includes('--hidden')
 
@@ -65,7 +66,7 @@ const store = {
   gameMode: new JsonFile<GameModeSettings>(join(dataDir, 'gamemode.json'), DEFAULT_GAME_MODE),
   backups: new JsonFile<Record<string, Backup>>(join(dataDir, 'backups.json'), {}),
   profiles: new JsonFile<Profile[]>(join(dataDir, 'profiles.json'), []),
-  boosts: new JsonFile<{ groups: BoostGroup[]; history: BoostRun[] }>(join(dataDir, 'boosts.json'), { groups: BUILTIN_GROUPS, history: [] }),
+  boosts: new JsonFile<{ groups: BoostGroup[]; history: BoostRun[]; seenBuiltins: string[] }>(join(dataDir, 'boosts.json'), { groups: BUILTIN_GROUPS, history: [], seenBuiltins: [] }),
   games: new JsonFile<{ detected: GameEntry[]; custom: GameEntry[]; noTrigger: string[] }>(join(dataDir, 'games.json'), {
     detected: [],
     custom: [],
@@ -76,6 +77,18 @@ const store = {
   network: new JsonFile<{ dnsBackup?: net.DnsBackup; dnsProvider?: string; matches?: MatchPing[] }>(join(dataDir, 'network.json'), {}),
   debloat: new JsonFile<{ removed: Record<string, number> }>(join(dataDir, 'debloat.json'), { removed: {} })
 }
+
+// Built-in routines added by a newer version reach people who already have a saved list.
+// Each one is offered once, so a routine the user deleted stays deleted.
+store.boosts.update((b) => {
+  for (const g of BUILTIN_GROUPS) {
+    if (b.seenBuiltins.includes(g.id)) continue
+    b.seenBuiltins.push(g.id)
+    if (!b.groups.some((x) => x.id === g.id)) b.groups.push(structuredClone(g))
+  }
+  // Drop steps that no longer exist so a routine never fails on a removed task.
+  for (const g of b.groups) g.tasks = g.tasks.filter((t) => BOOST_MAP.has(t))
+})
 
 const engine = new TweakEngine(TWEAKS, {
   get: (id) => store.backups.get()[id],
@@ -89,9 +102,11 @@ let quitting = false
 let statusCache: Record<string, TweakState> = {}
 let errors: Record<string, string> = {}
 let restorePointDone = false
+/** Specs the per-PC advice is worked out from. */
+let sysInfo: SystemInfo | null = null
 
 function emit(event: ApiEvent, payload: unknown): void {
-  win?.webContents.send(`evt:${event}`, payload)
+  if (win && !win.isDestroyed()) win.webContents.send(`evt:${event}`, payload)
 }
 
 function log(kind: ActivityEntry['kind'], text: string, ok = true): void {
@@ -128,11 +143,14 @@ function tweakViews(): TweakView[] {
     warning,
     state: statusCache[id] ?? 'unknown',
     error: errors[id],
-    hasBackup: !!backups[id]
+    hasBackup: !!backups[id],
+    advice: advise(id, sysInfo)
   }))
 }
 
 async function refreshStatus(): Promise<TweakView[]> {
+  // Advice needs the PC's specs; a failed read only means changes show without it.
+  sysInfo ??= await getSystemInfo().catch(() => null)
   statusCache = await engine.statusAll()
   emit('tweaks', tweakViews())
   return tweakViews()
@@ -251,9 +269,6 @@ function registerHotkeys(): string[] {
   return failed
 }
 
-/* ---------------- Checkup ---------------- */
-
-let sysCache: SystemInfo | null = null
 
 /* ---------------- Debloat ---------------- */
 
@@ -420,6 +435,11 @@ setInterval(() => {
 }, 5_000)
 
 /* ---------------- API ---------------- */
+
+/** The page replaces its whole state with this, so every caller returns the connection too. */
+async function networkState(): Promise<NetworkState> {
+  return { dnsProvider: store.network.get().dnsProvider, connection: await net.connectionInfo().catch(() => undefined) }
+}
 
 const api: TachyonApi = {
   systemInfo: () => getSystemInfo(),
@@ -635,7 +655,7 @@ const api: TachyonApi = {
   stopMonitor: async () => monitor.stop(),
   traceRoute: (target) => net.traceRoute(target),
   dnsBenchmark: async () => net.benchmarkDns(await net.currentDnsServers().catch(() => [])),
-  networkState: async () => ({ dnsProvider: store.network.get().dnsProvider, connection: await net.connectionInfo().catch(() => undefined) }),
+  networkState: () => networkState(),
   useDns: async (providerId) => {
     const p = net.DNS_PROVIDERS.find((x) => x.id === providerId)
     if (!p) throw new Error('Unknown DNS provider')
@@ -647,12 +667,12 @@ const api: TachyonApi = {
       n.dnsProvider = p.id
     })
     log('apply', `Switched DNS to ${p.title}`)
-    return { dnsProvider: p.id }
+    return networkState()
   },
   restoreDns: async () => {
     await undoDnsChoice()
     log('revert', 'Put your previous DNS back')
-    return {}
+    return networkState()
   },
   gameConnections: async () => {
     const g = gameMode.status().game ?? gameMode.detect()
@@ -669,10 +689,10 @@ const api: TachyonApi = {
 
   checkup: async () => {
     if (!Object.keys(statusCache).length) await refreshStatus()
-    sysCache ??= await getSystemInfo()
+    const sys = await getSystemInfo()
     const [facts, startup] = await Promise.all([collectFacts(), listStartup().catch(() => [])])
     facts.startupEnabled = startup.filter((i) => i.enabled).length
-    return evaluate(facts, statusCache, sysCache)
+    return evaluate(facts, statusCache, sys)
   },
   setRefreshRate: async (device, hz) => {
     await setRefreshRate(device, hz)
@@ -706,6 +726,10 @@ const api: TachyonApi = {
 
   updateState: async () => updater.getState(),
   checkForUpdates: () => updater.check(),
+  downloadUpdate: async () => {
+    await updater.download()
+    return updater.getState()
+  },
   installUpdate: async () => {
     quitting = true
     updater.install()
@@ -717,7 +741,7 @@ const api: TachyonApi = {
     if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url) || EXTERNAL_PAGES.includes(url)) await shell.openExternal(url)
   },
   windowControl: async (action) => {
-    if (!win) return
+    if (!win || win.isDestroyed()) return
     if (action === 'minimize') win.minimize()
     else if (action === 'maximize') (win.isMaximized() ? win.unmaximize() : win.maximize())
     else win.close()
@@ -775,6 +799,13 @@ function createWindow(show: boolean): void {
       win?.hide()
     }
   })
+  win.on('closed', () => {
+    win = null
+    if (!quitting) {
+      quitting = true
+      app.quit()
+    }
+  })
   win.on('maximize', () => emit('navigate', { maximized: true }))
   win.on('unmaximize', () => emit('navigate', { maximized: false }))
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -787,7 +818,7 @@ function createWindow(show: boolean): void {
 }
 
 function showWindow(page?: string): void {
-  if (!win) createWindow(true)
+  if (!win || win.isDestroyed()) createWindow(true)
   win!.show()
   win!.focus()
   if (page) emit('navigate', { page })
@@ -839,7 +870,7 @@ function createTray(): void {
 let primaryId: string | null = null
 function watchConnection(): void {
   setInterval(() => {
-    if (!win?.isVisible() || gameMode.isActive()) return
+    if (!win || win.isDestroyed() || !win.isVisible() || gameMode.isActive()) return
     void net
       .primaryAdapterId()
       .then(async (id) => {
@@ -880,7 +911,7 @@ app.whenReady().then(async () => {
   scheduleBoosts()
   updater.initUpdater((u) => emit('update', u), s.autoUpdate)
   setInterval(() => {
-    if (win?.isVisible()) emit('stats', liveStats())
+    if (win && !win.isDestroyed() && win.isVisible()) emit('stats', liveStats())
   }, 2000)
   void refreshStatus().catch(() => undefined)
   void loadGames(false).catch(() => undefined)

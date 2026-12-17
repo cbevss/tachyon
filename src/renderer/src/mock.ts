@@ -17,8 +17,9 @@ import type {
   UpdateState
 } from '@shared/types'
 import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, CONNECTION_ONLY, PRESETS } from '@shared/catalog-meta'
-import type { BloatView, CheckItem, ConnectionInfo, MatchPing, NetRegion, NetworkState, RegionResult } from '@shared/types'
+import type { BloatView, CheckItem, ConnectionInfo, MatchPing, NetRegion, NetworkState, RegionResult, SystemInfo } from '@shared/types'
 import meta from './mock-tweaks.json'
+import { advise } from '@shared/advice'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -32,6 +33,19 @@ export function createMockBridge(): Bridge {
     ? { type: 'wifi', name: 'Wi-Fi', description: 'Intel(R) Wi-Fi 6E AX211 160MHz', linkSpeed: '864.6 Mbps', ssid: 'Home', signal: 54, channel: 6, radio: '802.11ax', rxMbps: 864.6, txMbps: 720 }
     : { type: 'ethernet', name: 'Ethernet', description: 'Intel(R) Ethernet Controller (3) I225-V', linkSpeed: '2.5 Gbps' }
   const otherConn = onWifi ? CONNECTION_ONLY.ethernet : CONNECTION_ONLY.wifi
+  // Preview how advice changes on a laptop with ?pc=laptop.
+  const laptop = typeof location !== 'undefined' && new URLSearchParams(location.search).get('pc') === 'laptop'
+  const sys: SystemInfo = laptop
+    ? {
+        cpu: 'Intel(R) Core(TM) i5-1135G7 @ 2.40GHz', cores: 4, threads: 8, gpus: ['Intel(R) Iris(R) Xe Graphics'], ramGb: 8, os: 'Windows 11 Home 25H2', build: '26200.7171',
+        machine: 'LAPTOP', isAdmin: true, isLaptop: true, gpuVendors: ['intel'], vramGb: 1, systemDisk: 'SSD', win11: true, insider: false, managed: false, hasBattery: true,
+        oneDriveFolders: true, printers: 1, xboxApp: true, bluetooth: true, virtualMachine: false
+      }
+    : {
+        cpu: 'AMD Ryzen 7 7800X3D 8-Core Processor', cores: 8, threads: 16, gpus: ['AMD Radeon RX 7900 XT'], ramGb: 32, os: 'Windows 11 Pro 25H2', build: '26300.7171',
+        machine: 'DESKTOP', isAdmin: true, isLaptop: false, gpuVendors: ['amd'], vramGb: 20, systemDisk: 'SSD', win11: true, insider: true, managed: false, hasBattery: false,
+        oneDriveFolders: false, printers: 0, xboxApp: false, bluetooth: true, virtualMachine: false
+      }
   const applied = new Set(PRESETS[0].tweaks.slice(0, 22))
   const state = (t: TweakMeta): TweakState =>
     t.id === 'graphics.nvidia' || t.id === 'graphics.nvtelemetry' || otherConn.includes(t.id)
@@ -41,7 +55,7 @@ export function createMockBridge(): Bridge {
         : applied.has(t.id)
           ? 'applied'
           : 'off'
-  const views = (): TweakView[] => (meta as TweakMeta[]).map((t) => ({ ...t, state: state(t), hasBackup: applied.has(t.id) }))
+  const views = (): TweakView[] => (meta as TweakMeta[]).map((t) => ({ ...t, state: state(t), hasBackup: applied.has(t.id), advice: advise(t.id, sys) }))
 
   let settings: AppSettings = { ...DEFAULT_SETTINGS }
   let gm: GameModeSettings = structuredClone(DEFAULT_GAME_MODE)
@@ -148,19 +162,7 @@ export function createMockBridge(): Bridge {
   ]
 
   const api: TachyonApi = {
-    systemInfo: async () => ({
-      cpu: 'AMD Ryzen 7 7800X3D 8-Core Processor',
-      cores: 8,
-      threads: 16,
-      gpus: ['AMD Radeon RX 7900 XT'],
-      ramGb: 32,
-      os: 'Windows 11 Pro 25H2',
-      build: '26300.7171',
-      machine: 'DESKTOP',
-      isAdmin: true,
-      isLaptop: false,
-      gpuVendors: ['amd']
-    }),
+    systemInfo: async () => sys,
     liveStats: async () => ({
       cpu: 6 + Math.random() * 14,
       ramUsed: (13.2 + Math.random()) * 1024 ** 3,
@@ -389,6 +391,7 @@ export function createMockBridge(): Bridge {
     },
     activity: async () => activity,
     updateState: async () => update,
+    downloadUpdate: async () => ({ status: 'downloading', current: '1.4.0', progress: 0 }),
     checkForUpdates: async () => {
       await wait(800)
       return update

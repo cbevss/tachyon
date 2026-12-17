@@ -42,10 +42,15 @@ export function Profiles(): React.JSX.Element {
     }
   }
 
+  // The Recommended preset is worked out for this PC; the others are fixed lists.
+  const inPreset = (p: (typeof PRESETS)[number], t: (typeof tweaks)[number]): boolean => (p.id === 'recommended' ? t.advice.level === 'recommended' : p.tweaks.includes(t.id))
+
   const applyPreset = async (p: (typeof PRESETS)[number]): Promise<void> => {
-    const ids = tweaks.filter((t) => p.tweaks.includes(t.id) && t.state !== 'applied' && t.state !== 'unsupported').map((t) => t.id)
+    const ids = tweaks.filter((t) => inPreset(p, t) && t.state !== 'applied' && t.state !== 'unsupported').map((t) => t.id)
     if (!ids.length) return toast(`Everything in ${p.title} is already on`, 'info')
-    if (!(await confirm({ title: `Apply ${p.title}?`, body: `Turns on ${ids.length} changes. Changes you already made stay as they are.`, confirm: 'Apply preset' }))) return
+    // When some are not recommended here, the warning from setTweaks is the confirmation.
+    const flagged = tweaks.some((t) => ids.includes(t.id) && t.advice.level === 'avoid')
+    if (!flagged && !(await confirm({ title: `Apply ${p.title}?`, body: `Turns on ${ids.length} changes. Changes you already made stay as they are.`, confirm: 'Apply preset' }))) return
     setApplyingPreset(p.id)
     try {
       await setTweaks(ids, true)
@@ -96,12 +101,13 @@ export function Profiles(): React.JSX.Element {
       <Section title="Presets">
         <ul className="rows">
           {PRESETS.map((p) => {
-            const left = tweaks.filter((t) => p.tweaks.includes(t.id) && t.state !== 'applied' && t.state !== 'unsupported').length
+            const left = tweaks.filter((t) => inPreset(p, t) && t.state !== 'applied' && t.state !== 'unsupported').length
+            const size = tweaks.filter((t) => inPreset(p, t) && t.state !== 'unsupported').length
             return (
               <li key={p.id} className="row">
                 <div className="row-text">
                   <div className="row-title">
-                    {p.title} <span className="muted small">{p.tweaks.length} changes</span>
+                    {p.id === 'recommended' ? 'Recommended for this PC' : p.title} <span className="muted small">{size} changes</span>
                   </div>
                   <div className="row-help">{p.description}</div>
                 </div>
@@ -198,7 +204,7 @@ function SaveProfile({ onClose, onSave }: { onClose(): void; onSave(name: string
 }
 
 function ImportPreview({ payload, onDone }: { payload: SharePayload; onDone(): void }): React.JSX.Element {
-  const { tweaks, toast } = useApp()
+  const { tweaks, toast, checkAdvice } = useApp()
   const [withGm, setWithGm] = useState(!!payload.gameMode)
   const [revertOthers, setRevertOthers] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -243,7 +249,10 @@ function ImportPreview({ payload, onDone }: { payload: SharePayload; onDone(): v
           onClick={async () => {
             setBusy(true)
             try {
-              const res = await api.applyProfile(payload, { includeGameMode: withGm, revertOthers })
+              const keep = await checkAdvice(turnOn.map((t) => t.id))
+              if (!keep) return
+              const skipped = new Set(turnOn.map((t) => t.id).filter((id) => !keep.includes(id)))
+              const res = await api.applyProfile({ ...payload, tweaks: payload.tweaks.filter((id) => !skipped.has(id)) }, { includeGameMode: withGm, revertOthers })
               const failed = res.filter((r) => !r.ok).length
               toast(failed ? `Applied ${payload.name} with ${failed} failures. Check Optimize for details.` : `Applied ${payload.name}`, failed ? 'error' : 'ok')
               onDone()

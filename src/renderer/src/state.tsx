@@ -25,7 +25,11 @@ export interface ConfirmOpts {
   body: ReactNode
   confirm: string
   danger?: boolean
+  /** A third choice between Cancel and the confirm button. With one, it is the suggested answer. */
+  alt?: string
 }
+
+export type Answer = 'confirm' | 'alt' | 'cancel'
 
 interface Ctx {
   page: PageId
@@ -39,6 +43,7 @@ interface Ctx {
   tweaksLoading: boolean
   refreshTweaks(): Promise<void>
   busy: Set<string>
+  /** Turning on changes that are not recommended for this PC asks first. Returns [] when the user cancels. */
   setTweaks(ids: string[], on: boolean): Promise<ApplyResult[]>
   rebootNeeded: boolean
   gm: { settings: GameModeSettings; status: GameModeStatus } | null
@@ -51,7 +56,11 @@ interface Ctx {
   toasts: Toast[]
   toast(text: string, kind?: Toast['kind']): void
   confirm(o: ConfirmOpts): Promise<boolean>
-  pendingConfirm: (ConfirmOpts & { resolve(v: boolean): void }) | null
+  /** Like confirm, with an optional third choice. */
+  ask(o: ConfirmOpts): Promise<Answer>
+  /** Shows the not-recommended warning for these changes when any need it. Returns the ids to go ahead with, or null to cancel. */
+  checkAdvice(ids: string[]): Promise<string[] | null>
+  pendingConfirm: (ConfirmOpts & { resolve(v: Answer): void }) | null
   maximized: boolean
 }
 
@@ -87,9 +96,9 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), kind === 'error' ? 7000 : 3800)
   }, [])
 
-  const confirm = useCallback(
+  const ask = useCallback(
     (o: ConfirmOpts) =>
-      new Promise<boolean>((resolve) =>
+      new Promise<Answer>((resolve) =>
         setPendingConfirm({
           ...o,
           resolve: (v) => {
@@ -100,6 +109,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       ),
     []
   )
+  const confirm = useCallback((o: ConfirmOpts) => ask(o).then((a) => a === 'confirm'), [ask])
 
   const refreshTweaks = useCallback(async () => {
     setTweaksLoading(true)
@@ -137,8 +147,45 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
     return () => offs.forEach((o) => o())
   }, [refreshGm, pushStats])
 
+  const checkAdvice = useCallback(
+    async (ids: string[]): Promise<string[] | null> => {
+      const bad = tweaks.filter((t) => ids.includes(t.id) && t.advice.level === 'avoid' && t.state !== 'applied' && t.state !== 'unsupported')
+      if (!bad.length) return ids
+      const one = ids.length === 1
+      const answer = await ask({
+        title: one ? 'Not recommended for this PC' : `${bad.length} of these ${bad.length === 1 ? 'is' : 'are'} not recommended for this PC`,
+        body: (
+          <>
+            {bad.map((t) => (
+              <div key={t.id} className="advice-item">
+                <div className="advice-title">{t.title}</div>
+                <p>{t.advice.reason}</p>
+                {t.warning && <p className="muted">{t.warning}</p>}
+              </div>
+            ))}
+            <p className="muted">{one ? 'You can still turn it on, and turn it off again later.' : `You are turning on ${ids.length} changes. Skip ${bad.length === 1 ? 'this one' : 'these'} and turn on the other ${ids.length - bad.length}, or turn on everything.`}</p>
+          </>
+        ),
+        confirm: 'Proceed anyway',
+        danger: true,
+        alt: one ? undefined : bad.length === 1 ? 'Skip it' : 'Skip them'
+      })
+      if (answer === 'cancel') return null
+      if (answer === 'confirm') return ids
+      const skip = new Set(bad.map((t) => t.id))
+      return ids.filter((id) => !skip.has(id))
+    },
+    [tweaks, ask]
+  )
+
   const setTweaks = useCallback(
-    async (ids: string[], turnOn: boolean) => {
+    async (requested: string[], turnOn: boolean) => {
+      let ids = requested
+      if (turnOn) {
+        const checked = await checkAdvice(requested)
+        if (!checked || !checked.length) return []
+        ids = checked
+      }
       setBusy((b) => new Set([...b, ...ids]))
       try {
         const res = await (turnOn ? api.apply(ids) : api.revert(ids))
@@ -162,7 +209,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
         })
       }
     },
-    [tweaks, toast]
+    [tweaks, toast, checkAdvice]
   )
 
   const patchGameMode = useCallback(
@@ -216,10 +263,12 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       toasts,
       toast,
       confirm,
+      ask,
+      checkAdvice,
       pendingConfirm,
       maximized
     }),
-    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, pendingConfirm, maximized]
+    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, ask, checkAdvice, pendingConfirm, maximized]
   )
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

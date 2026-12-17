@@ -292,6 +292,18 @@ export const TWEAKS: TweakDef[] = [
     reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\HypervisorEnforcedCodeIntegrity', name: 'Enabled', kind: 'DWord', value: 0 }]
   },
 
+  {
+    id: 'latency.fth',
+    category: 'latency',
+    title: 'Turn off the Fault Tolerant Heap',
+    description:
+      'After an app crashes a few times, Windows quietly moves it to a slower, padded memory mode and keeps it there. Games that crashed once during a bad patch stay slow for good. This turns the feature off so every game uses the fast path.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\FTH', name: 'Enabled', kind: 'DWord', value: 0, def: 1 }]
+  },
+
   /* ============================== GRAPHICS ============================== */
   {
     id: 'graphics.hags',
@@ -469,6 +481,18 @@ export const TWEAKS: TweakDef[] = [
       { path: 'HKLM\\SOFTWARE\\NVIDIA Corporation\\Global\\FTS', name: 'EnableRID66610', kind: 'DWord', value: 0 }
     ],
     services: [{ name: 'NvTelemetryContainer', start: 4, def: 2 }]
+  },
+
+  {
+    id: 'graphics.mpo',
+    category: 'graphics',
+    title: 'Turn off multiplane overlays',
+    description:
+      'Multiplane overlays let Windows hand windowed games and video straight to the display. On some NVIDIA and AMD drivers they cause flicker, black flashes and stutter in borderless games and browsers. Turn this on only if you see those; otherwise overlays are the faster path.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\Dwm', name: 'OverlayTestMode', kind: 'DWord', value: 5 }]
   },
 
   /* ============================== INPUT ============================== */
@@ -980,6 +1004,23 @@ export const TWEAKS: TweakDef[] = [
     ]
   },
 
+  {
+    id: 'services.xbox',
+    category: 'services',
+    title: 'Turn off Xbox services',
+    description:
+      'Disables Xbox Live sign-in, cloud saves and networking services. They start in the background on every PC, including ones that never use Xbox or Game Pass. Steam, Epic and other launchers are not affected.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Games that sign in with an Xbox account, such as Minecraft, Forza and anything from Game Pass, cannot sign in or sync saves while this is on.',
+    services: [
+      { name: 'XblAuthManager', start: 4, def: 3 },
+      { name: 'XblGameSave', start: 4, def: 3 },
+      { name: 'XboxNetApiSvc', start: 4, def: 3 }
+    ]
+  },
+
   /* ============================== PRIVACY & BACKGROUND ============================== */
   {
     id: 'privacy.telemetry',
@@ -1144,6 +1185,48 @@ export const TWEAKS: TweakDef[] = [
     reg: [{ path: 'HKCU\\Software\\Microsoft\\Siuf\\Rules', name: 'NumberOfSIUFInPeriod', kind: 'DWord', value: 0 }]
   },
 
+  {
+    id: 'privacy.typing',
+    category: 'privacy',
+    title: 'Stop sending typing, inking and speech data',
+    description:
+      'Stops Windows from collecting what you type and write to build a personal dictionary, and from sending your voice to Microsoft for online speech recognition. Typing and dictation on this PC keep working.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\InputPersonalization', name: 'RestrictImplicitInkCollection', kind: 'DWord', value: 1, def: 0 },
+      { path: 'HKCU\\Software\\Microsoft\\InputPersonalization', name: 'RestrictImplicitTextCollection', kind: 'DWord', value: 1, def: 0 },
+      { path: 'HKCU\\Software\\Microsoft\\InputPersonalization\\TrainedDataStore', name: 'HarvestContacts', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Personalization\\Settings', name: 'AcceptedPrivacyPolicy', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy', name: 'HasAccepted', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.lockscreen',
+    category: 'privacy',
+    title: 'Lock screen without tips and promotions',
+    description: 'Stops the lock screen from showing "fun facts", tips and Microsoft promotions over your picture. Your lock screen picture and widgets stay as they are.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: CDM, name: 'RotatingLockScreenOverlayEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SubscribedContent-338387Enabled', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'privacy.location',
+    category: 'privacy',
+    title: 'Turn off location',
+    description:
+      'Turns off the Windows location service for every app, and the background checks that go with it. Weather, Maps and time zone settings ask you for a place instead of finding it.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    reg: [{ path: `${POL}\\LocationAndSensors`, name: 'DisableLocation', kind: 'DWord', value: 1 }]
+  },
+
   /* ============================== VISUALS & RESPONSIVENESS ============================== */
   {
     id: 'visuals.effects',
@@ -1207,6 +1290,41 @@ export const TWEAKS: TweakDef[] = [
     ]
   },
 
+  {
+    id: 'visuals.contextmenu',
+    category: 'visuals',
+    title: 'Full right-click menu',
+    description:
+      'Brings back the complete right-click menu in File Explorer and on the desktop, so you do not have to click "Show more options" first. Takes effect after you sign out or restart.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    applicable: String.raw`return ([Environment]::OSVersion.Version.Build -ge 22000)`,
+    script: {
+      check: String.raw`
+        $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32', $false)
+        if ($null -eq $k) { return $false }
+        try { return ($k.GetValueNames() -contains '' -and [string]$k.GetValue('') -eq '') } finally { $k.Close() }`,
+      apply: String.raw`
+        $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32', $true)
+        try { $k.SetValue('', '', [Microsoft.Win32.RegistryValueKind]::String) } finally { $k.Close() }
+        return @{ created = $true }`,
+      revert: String.raw`
+        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}', $false)`
+    }
+  },
+  {
+    id: 'visuals.endtask',
+    category: 'visuals',
+    title: 'End task from the taskbar',
+    description: 'Adds "End task" to the right-click menu of every taskbar button, so you can kill a frozen game without opening Task Manager.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return ([Environment]::OSVersion.Version.Build -ge 22631)`,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings', name: 'TaskbarEndTask', kind: 'DWord', value: 1, def: 0 }]
+  },
+
   /* ============================== UPDATES ============================== */
   {
     id: 'updates.drivers',
@@ -1237,6 +1355,23 @@ export const TWEAKS: TweakDef[] = [
     risk: 'moderate',
     reboot: false,
     reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsStore', name: 'AutoDownload', kind: 'DWord', value: 2 }]
+  },
+
+  {
+    id: 'updates.defer',
+    category: 'updates',
+    title: 'Delay feature updates by a year',
+    description:
+      'Big Windows feature upgrades wait 365 days, after their early bugs and performance regressions are fixed. Security updates still install, four days after release so a bad patch is caught before it reaches you.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\WindowsUpdate`, name: 'DeferFeatureUpdates', kind: 'DWord', value: 1 },
+      { path: `${POL}\\WindowsUpdate`, name: 'DeferFeatureUpdatesPeriodInDays', kind: 'DWord', value: 365 },
+      { path: `${POL}\\WindowsUpdate`, name: 'DeferQualityUpdates', kind: 'DWord', value: 1 },
+      { path: `${POL}\\WindowsUpdate`, name: 'DeferQualityUpdatesPeriodInDays', kind: 'DWord', value: 4 }
+    ]
   },
 
   /* ============================== DEBLOAT ============================== */
