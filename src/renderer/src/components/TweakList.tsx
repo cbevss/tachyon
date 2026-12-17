@@ -24,7 +24,7 @@ export function useTweakToggle(): (t: TweakView, on: boolean) => Promise<void> {
 export function useBulkToggle(): (items: TweakView[], on: boolean, title: string) => Promise<void> {
   const { setTweaks, confirm } = useApp()
   return async (items, on, title) => {
-    const ids = items.filter((t) => t.state !== 'unsupported' && (on ? t.state !== 'applied' : t.state === 'applied' || t.state === 'partial')).map((t) => t.id)
+    const ids = items.filter((t) => t.state !== 'unsupported' && !t.locked && (on ? t.state !== 'applied' : t.state === 'applied' || (t.state === 'partial' && t.hasBackup))).map((t) => t.id)
     if (!ids.length) return
     const risky = on ? items.filter((t) => ids.includes(t.id) && (t.warning || t.risk === 'advanced')) : []
     // When some are not recommended here, the warning from setTweaks is the confirmation.
@@ -54,7 +54,8 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
           {t.risk === 'advanced' && <span className="tag warn">Advanced</span>}
           {t.risk === 'moderate' && <span className="tag">Situational</span>}
           {t.reboot && <span className="tag">Needs restart</span>}
-          {t.state === 'partial' && <span className="tag accent">Partly on</span>}
+          {t.state === 'partial' && t.hasBackup && <span className="tag accent">Partly on</span>}
+          {t.locked && <span className="tag">Already on in Windows</span>}
           {!unsupported && t.advice.level === 'avoid' && <span className="tag warn">Not recommended for this PC</span>}
           {!unsupported && t.advice.level === 'recommended' && t.state !== 'applied' && <span className="tag accent">Recommended</span>}
           {unsupported && (
@@ -65,9 +66,10 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
         </div>
         <p className="tweak-desc">{t.description}</p>
         {!unsupported && t.advice.reason && <p className={`tweak-advice${t.advice.level === 'avoid' ? ' avoid' : ''}`}>{t.advice.reason}</p>}
+        {t.locked && <p className="tweak-advice">Windows or your driver has this on by itself. Tachyon did not change it, so there is nothing to turn off.</p>}
         {t.error && <p className="tweak-error">{t.error}</p>}
       </div>
-      <Toggle label={t.title} on={t.state === 'applied'} busy={busy} disabled={unsupported} onChange={onToggle} />
+      <Toggle label={t.title} on={t.state === 'applied'} busy={busy} disabled={unsupported || !!t.locked} onChange={onToggle} />
     </li>
   )
 }

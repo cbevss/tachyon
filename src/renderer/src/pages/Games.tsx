@@ -20,7 +20,7 @@ const LAUNCHER: Record<Launcher, string> = {
 
 const COLS: { key: keyof GameTweakState; title: string; help: string }[] = [
   { key: 'gameModeTrigger', title: 'Starts Game Mode', help: 'Game Mode turns on when this game opens.' },
-  { key: 'highPriority', title: 'High priority', help: 'Windows always starts this game at high CPU and disk priority.' },
+  { key: 'highPriority', title: 'Higher priority', help: 'Windows always starts this game above normal CPU priority, ahead of background apps without starving Windows itself.' },
   { key: 'disableFso', title: 'No fullscreen optimizations', help: 'Runs exclusive fullscreen the old way. Helps some older DirectX 9–11 games.' },
   { key: 'highPerfGpu', title: 'Fast GPU', help: 'Always uses the high-performance graphics card on PCs with two.' },
   {

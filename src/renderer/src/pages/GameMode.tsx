@@ -14,7 +14,7 @@ const PROFILE_TEXT: Record<GameModeProfile, string> = {
 
 const ACTIONS: { key: Exclude<keyof GameModeActions, 'background'>; title: string; help: string }[] = [
   { key: 'powerPlan', title: 'Switch to the Tachyon power plan', help: 'Keeps the processor at full clocks. Your own plan comes back afterwards.' },
-  { key: 'gamePriority', title: 'Raise the game to high priority', help: 'The game gets processor time ahead of everything else.' },
+  { key: 'gamePriority', title: 'Raise the game’s priority', help: 'The game gets processor time ahead of background apps. Tachyon stops at above normal: higher than that can freeze Windows.' },
   { key: 'timerResolution', title: 'Hold the 0.5 ms timer', help: 'Tighter frame pacing and input timing while the game runs.' },
   { key: 'purgeStandby', title: 'Free standby memory at start', help: 'Hands the game a clean pool of free memory.' },
   { key: 'pauseServices', title: 'Pause update and indexing services', help: 'Windows Update, BITS, Delivery Optimization, Search and SysMain. They resume when you stop.' },

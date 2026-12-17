@@ -145,6 +145,23 @@ foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Wher
   $controllers += ,@{ name = [string]$d.FriendlyName; bluetooth = ($id -match '^BTH|00001124|00001812') }
 }
 
+# Priority overrides another tool left on Windows' own processes, or realtime on anything.
+$forced = @()
+try {
+  $ifeo = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options', $false)
+  $core = @('csrss.exe','dwm.exe','lsass.exe','winlogon.exe','wininit.exe','services.exe','svchost.exe','smss.exe','explorer.exe','audiodg.exe','system','ntoskrnl.exe')
+  foreach ($n in $ifeo.GetSubKeyNames()) {
+    try {
+      $k = $ifeo.OpenSubKey("$n\PerfOptions", $false)
+      if ($null -eq $k) { continue }
+      $c = $k.GetValue('CpuPriorityClass'); $k.Close()
+      if ($null -eq $c) { continue }
+      if ([int]$c -eq 4 -or ([int]$c -eq 3 -and $core -contains $n.ToLowerInvariant())) { $forced += @{ exe = $n; cls = [int]$c } }
+    } catch {}
+  }
+  $ifeo.Close()
+} catch {}
+
 $os = Get-CimInstance Win32_OperatingSystem
 return @{
   displays = $displays; memory = $memory; gpus = $gpus; hvci = $hvci
@@ -153,6 +170,7 @@ return @{
   systemSizeGb = $(if ($vol) { [math]::Round([int64]$vol.Size / 1GB, 1) } else { 0 })
   rebootPending = [bool]$reboot; connection = $conn; controllers = $controllers; startupEnabled = 0
   uptimeDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
+  forcedPriority = $forced
 }`
 
 export function setRefreshScript(device: string, hz: number): string {
@@ -194,6 +212,20 @@ const daysBetween = (a: Date, b: Date): number => Math.floor((b.getTime() - a.ge
 export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sys: Pick<SystemInfo, 'isLaptop'>, now = new Date()): CheckItem[] {
   const out: CheckItem[] = []
   const on = (id: string): boolean => tweaks[id] === 'applied' || tweaks[id] === 'unsupported' || tweaks[id] === undefined
+
+  /* Priority overrides from other tweaking tools */
+  const forced = arr(f.forcedPriority)
+  if (forced.length) {
+    const names = forced.map((x) => x.exe).join(', ')
+    const realtime = forced.some((x) => x.cls === 4)
+    out.push({
+      id: 'forced-priority',
+      title: `${names} ${forced.length === 1 ? 'is' : 'are'} forced to ${realtime ? 'realtime' : 'high'} priority`,
+      status: 'warn',
+      detail: `Another tweaking tool or script set this, not Tachyon. A process pinned at ${realtime ? 'realtime' : 'high'} priority outranks drivers, audio and input, and under load it can freeze the whole PC until you hold the power button. Windows manages these priorities well on its own.`,
+      fix: { kind: 'priority', label: 'Put Windows back in charge', exes: forced.map((x) => x.exe) }
+    })
+  }
 
   /* Displays */
   for (const d of f.displays) {

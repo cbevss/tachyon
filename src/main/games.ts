@@ -347,7 +347,7 @@ export async function readGameTweaks(exes: string[]): Promise<Record<string, Omi
     $out = @{}
     foreach ($exe in ${psq(exes)}) {
       $name = [IO.Path]::GetFileName($exe)
-      $hp = Test-RegEq "${IFEO}\$name\PerfOptions" 'CpuPriorityClass' 3
+      $hp = (Test-RegEq "${IFEO}\$name\PerfOptions" 'CpuPriorityClass' 6) -or (Test-RegEq "${IFEO}\$name\PerfOptions" 'CpuPriorityClass' 3)
       $l = Read-Reg '${LAYERS}' $exe
       $fso = ($l.exists -and ([string]$l.value) -match '${FSO_FLAG}')
       $g = Read-Reg '${GPU_PREFS}' $exe
@@ -371,7 +371,8 @@ export async function setGameTweak(exe: string, key: 'highPriority' | 'disableFs
     const path = psq(`${IFEO}\\${name}\\PerfOptions`)
     await ps.run(
       on
-        ? `Write-Reg ${path} 'CpuPriorityClass' 'DWord' 3; Write-Reg ${path} 'IoPriority' 'DWord' 3; return $true`
+        ? // 6 is above normal. High (3) lets a game that fills every core starve the rest of Windows.
+          `Write-Reg ${path} 'CpuPriorityClass' 'DWord' 6; Remove-Reg ${path} 'IoPriority'; return $true`
         : `Remove-Reg ${path} 'CpuPriorityClass'; Remove-Reg ${path} 'IoPriority'; return $true`
     )
   } else if (key === 'disableFso') {

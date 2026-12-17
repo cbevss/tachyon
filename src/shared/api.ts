@@ -89,6 +89,8 @@ export interface TachyonApi {
 
   checkup(): Promise<CheckItem[]>
   setRefreshRate(device: string, hz: number): Promise<void>
+  /** Removes CPU and disk priority overrides another tool pinned on these processes. */
+  clearForcedPriority(exes: string[]): Promise<void>
 
   bloatApps(refresh?: boolean): Promise<BloatView[]>
   removeBloat(ids: string[], everyone: boolean): Promise<BloatResult[]>
@@ -160,6 +162,7 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'matchHistory',
   'checkup',
   'setRefreshRate',
+  'clearForcedPriority',
   'bloatApps',
   'removeBloat',
   'restoreBloat',

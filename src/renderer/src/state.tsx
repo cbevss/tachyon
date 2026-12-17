@@ -190,13 +190,15 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       try {
         const res = await (turnOn ? api.apply(ids) : api.revert(ids))
         const failed = res.filter((r) => !r.ok)
+        const native = res.filter((r) => r.native)
         const okIds = new Set(res.filter((r) => r.ok).map((r) => r.id))
         if (tweaks.some((t) => okIds.has(t.id) && t.reboot)) setRebootNeeded(true)
         if (failed.length === 1) {
           const t = tweaks.find((x) => x.id === failed[0].id)
           toast(`${t?.title ?? failed[0].id}: ${failed[0].error ?? 'failed'}`, 'error')
         } else if (failed.length > 1) toast(`${failed.length} changes failed. Open them to see why.`, 'error')
-        else if (ids.length > 1) toast(`${turnOn ? 'Applied' : 'Reverted'} ${res.length} changes`)
+        else if (native.length && ids.length === 1) toast('Windows has this on by itself, so there is nothing to turn off', 'info')
+        else if (ids.length > 1) toast(`${turnOn ? 'Applied' : 'Reverted'} ${res.length - native.length} changes${native.length ? `. ${native.length} ${native.length === 1 ? 'is' : 'are'} on in Windows by default` : ''}`)
         return res
       } catch (e) {
         toast((e as Error).message, 'error')

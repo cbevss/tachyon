@@ -21,7 +21,7 @@ import type {
 } from '@shared/types'
 import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS } from '@shared/catalog-meta'
 import { JsonFile } from './store'
-import { ps } from './ps'
+import { ps, psq } from './ps'
 import * as native from './native'
 import { TWEAKS } from './tweaks/catalog'
 import { TweakEngine, createRestorePoint, type Backup } from './tweaks/engine'
@@ -40,18 +40,20 @@ import { advise } from '@shared/advice'
 import type { MatchPing, NetworkState, SystemInfo } from '@shared/types'
 
 const hidden = process.argv.includes('--hidden')
+// The uninstaller starts Tachyon this way to put Windows back before the files go.
+const cleanupMode = process.argv.includes('--uninstall-cleanup')
 
 // Tachyon needs administrator rights for nearly everything it does. The exe itself runs as the
 // invoking user (Chromium's sandboxed helper processes cannot start from a requireAdministrator
 // exe), so it asks for elevation here and hands over to the elevated copy.
-if (app.isPackaged && !process.argv.includes('--no-elevate') && !native.isElevated()) {
+if (app.isPackaged && !cleanupMode && !process.argv.includes('--no-elevate') && !native.isElevated()) {
   if (native.relaunchElevated(process.execPath, process.argv.slice(1))) {
     app.exit(0)
     process.exit(0)
   }
 }
 
-if (!app.requestSingleInstanceLock()) {
+if (!cleanupMode && !app.requestSingleInstanceLock()) {
   app.quit()
   process.exit(0)
 }
@@ -130,6 +132,10 @@ function iconPath(): string {
 
 /* ---------------- Tweaks ---------------- */
 
+const TWEAK_MAP = new Map(TWEAKS.map((t) => [t.id, t]))
+/** Changes a revert found still on with nothing of Tachyon's left to undo: Windows has them on by itself. */
+const nativeOn = new Set<string>()
+
 function tweakViews(): TweakView[] {
   const backups = store.backups.get()
   return TWEAKS.map(({ id, category, title, description, impact, risk, reboot, warning }) => ({
@@ -144,7 +150,8 @@ function tweakViews(): TweakView[] {
     state: statusCache[id] ?? 'unknown',
     error: errors[id],
     hasBackup: !!backups[id],
-    advice: advise(id, sysInfo)
+    advice: advise(id, sysInfo),
+    locked: statusCache[id] === 'applied' && !backups[id] && (nativeOn.has(id) || !!TWEAK_MAP.get(id)?.inherent)
   }))
 }
 
@@ -167,6 +174,12 @@ async function ensureRestorePoint(): Promise<void> {
   }
 }
 
+/** Everything Tachyon changed, plus anything else on its list that is on and can be put back to the Windows default. */
+function revertable(): string[] {
+  const backups = store.backups.get()
+  return TWEAKS.filter((t) => backups[t.id] || (statusCache[t.id] === 'applied' && !t.inherent && !nativeOn.has(t.id))).map((t) => t.id)
+}
+
 async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<ApplyResult[]> {
   if (mode === 'apply' && ids.length) await ensureRestorePoint()
   const results: ApplyResult[] = []
@@ -175,6 +188,10 @@ async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<Apply
     if (mode === 'apply' && id === 'net.dns' && store.network.get().dnsBackup) await undoDnsChoice()
     const r = mode === 'apply' ? await engine.apply(id) : await engine.revert(id)
     statusCache[id] = r.state
+    if (mode === 'revert' && r.native) nativeOn.add(id)
+    else nativeOn.delete(id)
+    // Changing the plan by hand mid-game is the user's choice: Game Mode must not undo it afterwards.
+    if (id === 'power.plan' && r.ok) gameMode.forgetPlan()
     if (r.ok) delete errors[id]
     else errors[id] = r.error ?? 'Failed'
     results.push(r)
@@ -448,7 +465,7 @@ const api: TachyonApi = {
   tweaks: async (refresh) => (refresh || !Object.keys(statusCache).length ? refreshStatus() : tweakViews()),
   apply: (ids) => runTweaks(ids, 'apply'),
   revert: (ids) => runTweaks(ids, 'revert'),
-  revertAll: () => runTweaks(Object.keys(store.backups.get()), 'revert'),
+  revertAll: () => runTweaks(revertable(), 'revert'),
   restorePoint: async () => {
     try {
       await createRestorePoint('Tachyon manual restore point')
@@ -694,6 +711,13 @@ const api: TachyonApi = {
     facts.startupEnabled = startup.filter((i) => i.enabled).length
     return evaluate(facts, statusCache, sys)
   },
+  clearForcedPriority: async (exes) => {
+    const names = exes.filter((e) => /^[\w .()-]+$/.test(e))
+    await ps.run(
+      `foreach ($n in ${psq(names)}) { $p = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\$n\\PerfOptions"; Remove-Reg $p 'CpuPriorityClass'; Remove-Reg $p 'IoPriority'; Remove-Reg $p 'PagePriority' }; return $true`
+    )
+    log('system', `Removed forced priority from ${names.join(', ')}`)
+  },
   setRefreshRate: async (device, hz) => {
     await setRefreshRate(device, hz)
     log('apply', `Set ${device.replace(/^\\\\\.\\/, '')} to ${hz} Hz`)
@@ -890,9 +914,42 @@ function watchConnection(): void {
 
 /* ---------------- Lifecycle ---------------- */
 
+/**
+ * Run by the uninstaller. Puts back what Tachyon changed (unless the user chose to keep the
+ * changes) and removes what would otherwise outlive the app: the sign-in task, per-game
+ * options, the DNS choice and a Game Mode session cut short.
+ */
+async function uninstallCleanup(keepTweaks: boolean): Promise<void> {
+  const tryTo = async (fn: () => Promise<unknown>): Promise<void> => {
+    await fn().catch(() => undefined)
+  }
+  const stale = store.session.get().session
+  if (stale) {
+    await tryTo(() => restoreSession(stale))
+    store.session.set({ session: null })
+  }
+  await tryTo(() => setLaunchAtStartup(false, process.execPath))
+  if (keepTweaks) return
+  for (const g of allGames()) {
+    if (!g.exe) continue
+    for (const key of ['highPriority', 'disableFso', 'highPerfGpu', 'netPriority'] as const) await tryTo(() => setGameTweak(g.exe!, key, false))
+  }
+  if (store.network.get().dnsBackup) await tryTo(() => undoDnsChoice())
+  await tryTo(() => runTweaks(Object.keys(store.backups.get()), 'revert'))
+}
+
 app.on('second-instance', () => showWindow())
 
 app.whenReady().then(async () => {
+  if (cleanupMode) {
+    // No window: do the work and leave. A watchdog keeps a stuck step from hanging the uninstaller.
+    const watchdog = setTimeout(() => app.exit(1), 180_000)
+    await uninstallCleanup(process.argv.includes('--keep-tweaks')).catch(() => undefined)
+    clearTimeout(watchdog)
+    ps.dispose()
+    app.exit(0)
+    return
+  }
   Menu.setApplicationMenu(null)
   // A previous run may have ended mid-game (crash, power loss). Put everything back.
   const stale = store.session.get().session

@@ -55,6 +55,8 @@ export interface TweakView extends TweakMeta {
   error?: string
   hasBackup: boolean
   advice: Advice
+  /** On because Windows or a driver set it, not Tachyon. It cannot be turned off here. */
+  locked?: boolean
 }
 
 export interface ApplyResult {
@@ -62,6 +64,8 @@ export interface ApplyResult {
   ok: boolean
   state: TweakState
   error?: string
+  /** A revert found the setting still on with nothing of Tachyon's left to undo. */
+  native?: boolean
 }
 
 export interface PresetDef {
@@ -439,6 +443,7 @@ export type CheckFix =
   | { kind: 'page'; label: string; page: string; focus?: string }
   | { kind: 'link'; label: string; url: string }
   | { kind: 'restart'; label: string }
+  | { kind: 'priority'; label: string; exes: string[] }
 
 export interface CheckItem {
   id: string
@@ -493,4 +498,6 @@ export interface CheckupFacts {
   controllers: ControllerFact[]
   startupEnabled: number
   uptimeDays: number
+  /** Processes another tool pinned to high (3) or realtime (4) CPU priority. */
+  forcedPriority?: { exe: string; cls: number }[]
 }

@@ -97,10 +97,13 @@ export function compileRevert(t: TweakDef, backup: Backup | undefined): string {
   ;(t.reg ?? []).forEach((op, i) => {
     const fallback = op.def === undefined ? `Remove-Reg ${psq(op.path)} ${psq(op.name)}` : `Write-Reg ${psq(op.path)} ${psq(op.name)} ${psq(op.kind)} ${psq(op.def)}`
     lines.push(`if ($null -ne $S -and @($S.reg).Count -gt ${i}) { Restore-Reg ${psq(op.path)} ${psq(op.name)} @($S.reg)[${i}] } else { ${fallback} }`)
+    // The saved value can be the tuned one (it was already set when the backup was taken). Off still has to mean off.
+    lines.push(`if (Test-RegEq ${psq(op.path)} ${psq(op.name)} ${psq(op.value)}) { ${fallback} }`)
   })
   ;(t.services ?? []).forEach((s, i) => {
     lines.push(
       `$p = ${s.def}; if ($null -ne $S -and @($S.svc).Count -gt ${i} -and $null -ne @($S.svc)[${i}]) { $p = [int]@($S.svc)[${i}] }`,
+      `if ($p -eq ${s.start}) { $p = ${s.def} }`,
       `if ($null -ne (Get-SvcStart ${psq(s.name)})) { Set-SvcStart ${psq(s.name)} $p ($p -eq 4) }`
     )
   })
@@ -190,7 +193,11 @@ export class TweakEngine {
       else await ps.run(compileRevert(t, backup), 120_000)
       this.backups.delete(id)
       t.after?.revert?.()
-      return { id, ok: true, state: await this.status(id) }
+      const state = await this.status(id)
+      // Still on after putting back the saved value and the Windows default: this PC has it on by
+      // itself. Say so instead of reporting it as turned off.
+      if (state === 'applied') return { id, ok: true, state, native: true }
+      return { id, ok: true, state }
     } catch (e) {
       return { id, ok: false, state: await this.status(id).catch(() => 'unknown' as const), error: (e as Error).message }
     }

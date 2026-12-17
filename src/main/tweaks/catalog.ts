@@ -23,21 +23,35 @@ function planSettingExists(sub: string, setting: string): string {
   return String.raw`return ($null -ne (Get-PowerValue 'SCHEME_CURRENT' '${sub}' '${setting}'))`
 }
 
-function currentPlanSetting(sub: string, setting: string, value: number) {
+/**
+ * A setting on the power plan the user keeps (see Get-TweakScheme). Turning it off puts back the
+ * saved value, or the Balanced plan's when the saved value is the tuned one or there is none.
+ */
+function currentPlanSetting(sub: string, setting: string, value: number, def: number) {
   return {
-    check: String.raw`$v = Get-PowerValue 'SCHEME_CURRENT' '${sub}' '${setting}'; return ($null -ne $v -and $v[0] -eq ${value})`,
+    check: String.raw`$v = Get-PowerValue (Get-TweakScheme) '${sub}' '${setting}'; return ($null -ne $v -and $v[0] -eq ${value})`,
     apply: String.raw`
-      $scheme = Get-ActiveSchemeGuid
+      $scheme = Get-TweakScheme
       $v = Get-PowerValue $scheme '${sub}' '${setting}'
       if ($null -eq $v) { throw 'This power setting is not available on this PC' }
       Set-PowerValue $scheme '${sub}' '${setting}' ${value} $null
-      Assert-Native 'powercfg.exe' @('/setactive', $scheme) | Out-Null
+      if ((Get-ActiveSchemeGuid) -eq $scheme) { Assert-Native 'powercfg.exe' @('/setactive', $scheme) | Out-Null }
       return @{ scheme = $scheme; ac = $v[0] }`,
     revert: String.raw`
-      if ($null -eq $State) { return }
-      if ((Get-SchemeGuids) -notcontains $State.scheme) { return }
-      Set-PowerValue $State.scheme '${sub}' '${setting}' ([uint32]$State.ac) $null
-      if ((Get-ActiveSchemeGuid) -eq $State.scheme) { Assert-Native 'powercfg.exe' @('/setactive', $State.scheme) | Out-Null }`
+      $to = $null
+      if ($null -ne $State -and $null -ne $State.ac -and [uint32]$State.ac -ne ${value}) { $to = [uint32]$State.ac }
+      if ($null -eq $to) {
+        $b = Get-PowerValue '${BALANCED_PLAN}' '${sub}' '${setting}'
+        if ($null -ne $b) { $to = [uint32]$b[0] } else { $to = [uint32]${def} }
+      }
+      $all = Get-SchemeGuids
+      $active = Get-ActiveSchemeGuid
+      $targets = @(Get-TweakScheme)
+      if ($null -ne $State -and $State.scheme -and $all -contains ([string]$State.scheme)) { $targets += [string]$State.scheme }
+      foreach ($s in @($targets | Select-Object -Unique)) {
+        Set-PowerValue $s '${sub}' '${setting}' $to $null
+        if ($active -eq $s) { Assert-Native 'powercfg.exe' @('/setactive', $s) | Out-Null }
+      }`
   }
 }
 
@@ -53,10 +67,11 @@ export const TWEAKS: TweakDef[] = [
     risk: 'safe',
     reboot: false,
     script: {
-      check: String.raw`return ((Get-ActiveSchemeGuid) -eq '${TACHYON_PLAN}')`,
+      check: String.raw`return ((Get-TweakScheme) -eq '${TACHYON_PLAN}')`,
       apply: String.raw`
         $ours = '${TACHYON_PLAN}'
-        $prev = Get-ActiveSchemeGuid
+        $prev = Get-TweakScheme
+        Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
         if ($prev -eq $ours) { $prev = '${BALANCED_PLAN}' }
         if ((Get-SchemeGuids) -notcontains $ours) {
           $r = Invoke-Native 'powercfg.exe' @('/duplicatescheme', '${ULTIMATE_PLAN}', $ours)
@@ -77,6 +92,7 @@ export const TWEAKS: TweakDef[] = [
       revert: String.raw`
         $ours = '${TACHYON_PLAN}'
         $target = '${BALANCED_PLAN}'
+        Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
         if ($null -ne $State -and $State.prev) { $target = [string]$State.prev }
         $all = Get-SchemeGuids
         if ($all -notcontains $target) { $target = '${BALANCED_PLAN}' }
@@ -105,7 +121,7 @@ export const TWEAKS: TweakDef[] = [
     risk: 'safe',
     reboot: false,
     applicable: planSettingExists('SUB_PROCESSOR', 'CPMINCORES'),
-    script: currentPlanSetting('SUB_PROCESSOR', 'CPMINCORES', 100)
+    script: currentPlanSetting('SUB_PROCESSOR', 'CPMINCORES', 100, 50)
   },
   {
     id: 'power.usb',
@@ -117,7 +133,7 @@ export const TWEAKS: TweakDef[] = [
     risk: 'safe',
     reboot: false,
     applicable: planSettingExists('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'),
-    script: currentPlanSetting('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0)
+    script: currentPlanSetting('2a737441-1930-4402-8d77-b2bebba308a3', '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0, 1)
   },
   {
     id: 'power.aspm',
@@ -129,7 +145,7 @@ export const TWEAKS: TweakDef[] = [
     risk: 'safe',
     reboot: false,
     applicable: planSettingExists('SUB_PCIEXPRESS', 'ASPM'),
-    script: currentPlanSetting('SUB_PCIEXPRESS', 'ASPM', 0)
+    script: currentPlanSetting('SUB_PCIEXPRESS', 'ASPM', 0, 1)
   },
   {
     id: 'power.faststartup',
@@ -255,6 +271,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'latency.hpet',
+    inherent: true,
     category: 'latency',
     title: 'Stop forcing the HPET platform clock',
     description:
@@ -265,6 +282,7 @@ export const TWEAKS: TweakDef[] = [
     applicable: String.raw`return (Test-Admin)`,
     script: {
       check: String.raw`return ($null -eq (Get-BcdValue 'useplatformclock'))`,
+      // On by default: Windows only uses the platform clock when something forced it.
       apply: String.raw`
         $prev = Get-BcdValue 'useplatformclock'
         if ($null -ne $prev) {
@@ -395,6 +413,7 @@ export const TWEAKS: TweakDef[] = [
     impact: 2,
     risk: 'moderate',
     reboot: true,
+    inherent: true,
     applicable: String.raw`return (@(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' }).Count -gt 0)`,
     script: {
       check: String.raw`
@@ -646,6 +665,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'net.tcp',
+    inherent: true,
     category: 'network',
     title: 'Tune the TCP stack',
     description:
@@ -654,6 +674,7 @@ export const TWEAKS: TweakDef[] = [
     risk: 'safe',
     reboot: false,
     script: {
+      // These are also the Windows defaults, so on most PCs there is nothing to undo.
       check: String.raw`
         $t = Get-NetTCPSetting -SettingName Internet -ErrorAction SilentlyContinue
         $g = Get-NetOffloadGlobalSetting -ErrorAction SilentlyContinue
@@ -708,7 +729,19 @@ export const TWEAKS: TweakDef[] = [
         }
         return @{ items = $saved }`,
       revert: String.raw`
-        if ($null -eq $State) { return }
+        if ($null -eq $State) {
+          # No backup: put back what the driver ships with.
+          $keys = @('*EEE','EEELinkAdvertisement','AdvancedEEE','EnableGreenEthernet','GreenEthernet','PowerSavingMode','ULPMode')
+          $a = Get-PrimaryAdapter
+          if (-not $a) { return }
+          foreach ($p in @(Get-NetAdapterAdvancedProperty -Name $a.Name -AllProperties -ErrorAction SilentlyContinue | Where-Object { $keys -contains $_.RegistryKeyword })) {
+            $def = "$($p.DefaultRegistryValue)"
+            if ($def) { Set-NetAdapterAdvancedProperty -Name $a.Name -RegistryKeyword $p.RegistryKeyword -RegistryValue $def -NoRestart -ErrorAction SilentlyContinue }
+          }
+          $k = Get-AdapterDriverKey $a
+          if ($k) { Remove-ItemProperty -LiteralPath $k -Name PnPCapabilities -ErrorAction SilentlyContinue }
+          return
+        }
         foreach ($i in @($State.items)) {
           if ($i.key -eq '@pm') {
             if (-not $i.path -or -not (Test-Path -LiteralPath $i.path)) { continue }
@@ -847,7 +880,7 @@ export const TWEAKS: TweakDef[] = [
     applicable: String.raw`
       if ((Get-ConnectionType) -ne 'wifi') { return $false }
       return ($null -ne (Get-PowerValue 'SCHEME_CURRENT' '${WIFI_SUB}' '${WIFI_POWER}'))`,
-    script: currentPlanSetting(WIFI_SUB, WIFI_POWER, 0)
+    script: currentPlanSetting(WIFI_SUB, WIFI_POWER, 0, 0)
   },
   {
     id: 'net.dns',

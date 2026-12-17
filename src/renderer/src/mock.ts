@@ -391,6 +391,7 @@ export function createMockBridge(): Bridge {
     },
     activity: async () => activity,
     updateState: async () => update,
+    clearForcedPriority: async () => undefined,
     downloadUpdate: async () => ({ status: 'downloading', current: '1.4.0', progress: 0 }),
     checkForUpdates: async () => {
       await wait(800)

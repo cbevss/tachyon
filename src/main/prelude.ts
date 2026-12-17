@@ -117,6 +117,16 @@ function Get-SchemeGuids {
   $o = Assert-Native 'powercfg.exe' @('/list')
   return @([regex]::Matches($o, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}') | ForEach-Object { $_.Value.ToLowerInvariant() })
 }
+# The power plan the user keeps. While Game Mode has switched to a faster plan, that is the plan
+# from before the game, so changes are read from and written to the right one.
+function Get-TweakScheme {
+  $r = Read-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
+  if ($r.exists -and $r.value) {
+    $g = ([string]$r.value).ToLowerInvariant()
+    if ((Get-SchemeGuids) -contains $g) { return $g }
+  }
+  return (Get-ActiveSchemeGuid)
+}
 # Returns @(ac, dc) for a power setting in a scheme, or $null when the setting is missing.
 function Get-PowerValue([string]$scheme, [string]$sub, [string]$setting) {
   # /qh also lists settings Windows hides (core parking, for one); /query is the fallback.

@@ -35,7 +35,8 @@ export function SettingsPage(): React.JSX.Element {
     }
   }
 
-  const backed = tweaks.filter((t) => t.hasBackup)
+  // Everything that is on and can be turned off, whether or not Tachyon holds a saved value for it.
+  const backed = tweaks.filter((t) => t.hasBackup || (t.state === 'applied' && !t.locked))
 
   return (
     <div className="settings">
@@ -132,8 +133,8 @@ export function SettingsPage(): React.JSX.Element {
             onClick={async () => {
               if (
                 !(await confirm({
-                  title: `Undo all ${backed.length} changes?`,
-                  body: 'Tachyon puts back every value it saved before changing it. Game Mode, Boost-Ups and your profiles are not affected.',
+                  title: `Turn off all ${backed.length} changes?`,
+                  body: 'Tachyon puts back every value it saved. Anything on its list that it has no saved value for goes back to the Windows default. Game Mode, Boost-Ups and your profiles are not affected.',
                   confirm: 'Undo everything',
                   danger: true
                 }))

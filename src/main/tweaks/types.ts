@@ -46,4 +46,9 @@ export interface TweakDef extends TweakMeta {
   applicable?: string
   native?: NativeImpl
   after?: { apply?: () => void; revert?: () => void }
+  /**
+   * Windows or the driver usually has this on already and there is no safe value to put back.
+   * Without a backup of something different, it is shown as already on and cannot be turned off.
+   */
+  inherent?: boolean
 }

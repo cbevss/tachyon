@@ -110,6 +110,10 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
     delete: (id) => (store.delete(id), save())
   })
   const only = process.env.TACHYON_ONLY?.split(',')
+  const results: string[] = []
+  afterAll(() => {
+    if (process.env.TACHYON_RESULTS) writeFileSync(process.env.TACHYON_RESULTS, results.join('\n'))
+  })
 
   it('runs elevated', async () => {
     expect(await ps.run<boolean>('return (Test-Admin)')).toBe(true)
@@ -125,7 +129,9 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
       if (before === 'applied') {
         const reverted = await engine.revert(t.id)
         expect(reverted.error, `${t.id} revert`).toBeUndefined()
-        if (reverted.state === 'applied') console.log(`${t.id}: kept on, no backup to revert to`)
+        // Off has to mean off. The only changes allowed to stay on are the ones Windows has on by itself.
+        if (reverted.state === 'applied') expect(reverted.native, `${t.id} still on after revert`).toBe(true)
+        results.push(`${t.id}: ${before} -> revert ${reverted.state}${reverted.native ? ' (on in Windows by default)' : ''}`)
         const applied = await engine.apply(t.id)
         expect(applied.error, `${t.id} apply`).toBeUndefined()
         expect(applied.state, `${t.id} state after apply`).toBe('applied')
@@ -137,6 +143,7 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
       const reverted = await engine.revert(t.id)
       expect(reverted.error, `${t.id} revert`).toBeUndefined()
       expect(reverted.state, `${t.id} state after revert`).toBe(before)
+      results.push(`${t.id}: ${before} -> apply ${applied.state} -> revert ${reverted.state}`)
     }, 240_000)
   }
 })

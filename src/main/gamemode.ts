@@ -205,8 +205,9 @@ export class GameMode extends EventEmitter {
     const a = actionsFor(this.getSettings())
     if (!a.gamePriority || !this.session) return
     this.session.gamePrevPriority = native.getPriority(pid)
-    const cls = this.getSettings().profile === 'balanced' ? native.PRIORITY.aboveNormal : native.PRIORITY.high
-    native.setPriority(pid, cls)
+    // Above normal is as far as this goes. At high priority a game that fills every core can
+    // starve input, audio and driver threads until the whole PC stops responding.
+    native.setPriority(pid, native.PRIORITY.aboveNormal)
   }
 
   async activate(game: GameRef | undefined, manual: boolean): Promise<void> {
@@ -296,6 +297,7 @@ export class GameMode extends EventEmitter {
       foreach ($g in @('${TACHYON_PLAN}', '${ULTIMATE_PLAN}', '${HIGH_PLAN}')) { if ($all -contains $g) { $target = $g; break } }
       if ($null -eq $target -or $target -eq $prev) { return $null }
       Assert-Native 'powercfg.exe' @('/setactive', $target) | Out-Null
+      Write-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan' 'String' $prev
       return $prev`).then((r) => r ?? undefined)
   }
 
@@ -325,6 +327,13 @@ export class GameMode extends EventEmitter {
     this.emit('deactivated', s.game, reason)
   }
 
+  /** The user changed power plans themselves mid-game: leave their choice alone when the game ends. */
+  forgetPlan(): void {
+    if (!this.session?.prevPlan) return
+    this.session.prevPlan = undefined
+    this.persist(this.session)
+  }
+
   /** Starting by hand overrides an earlier stop. */
   clearDismissed(): void {
     this.dismissed.clear()
@@ -344,13 +353,17 @@ export async function restoreSession(s: Session): Promise<void> {
   if (s.game && s.gamePrevPriority) native.setPriority(s.game.pid, s.gamePrevPriority)
   if (s.timer && !keepTimer) native.holdTimerResolution(false)
   const jobs: Promise<unknown>[] = []
-  if (s.prevPlan) {
-    jobs.push(
-      ps
-        .run(String.raw`if ((Get-SchemeGuids) -contains ${psq(s.prevPlan)}) { Assert-Native 'powercfg.exe' @('/setactive', ${psq(s.prevPlan)}) | Out-Null }; return $true`)
-        .catch(() => undefined)
-    )
-  }
+  // Always clear the marker, so power settings are read from the active plan again.
+  jobs.push(
+    ps
+      .run(
+        String.raw`Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
+        $p = ${psq(s.prevPlan ?? '')}
+        if ($p -and (Get-SchemeGuids) -contains $p) { Assert-Native 'powercfg.exe' @('/setactive', $p) | Out-Null }
+        return $true`
+      )
+      .catch(() => undefined)
+  )
   if (s.services.length) {
     jobs.push(
       ps.run(`foreach ($n in ${psq(s.services)}) { Start-Service -Name $n -ErrorAction SilentlyContinue }; return $true`).catch(() => undefined)

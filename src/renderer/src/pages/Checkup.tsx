@@ -43,6 +43,10 @@ export function Checkup(): React.JSX.Element {
           await api.restartPc()
           toast('Restarting in 5 seconds')
         }
+      } else if (f.kind === 'priority') {
+        await api.clearForcedPriority(f.exes)
+        toast('Windows is back in charge of those priorities. Restart to finish.')
+        await run()
       } else if (f.kind === 'refresh') {
         await api.setRefreshRate(f.device, f.hz)
         toast(`Switched to ${f.hz} Hz`)
