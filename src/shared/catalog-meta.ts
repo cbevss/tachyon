@@ -4,7 +4,7 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'power', title: 'Power', blurb: 'Clocks, core parking and device power saving.' },
   { id: 'latency', title: 'Latency', blurb: 'Scheduler, timers and multimedia priority.' },
   { id: 'graphics', title: 'Graphics', blurb: 'GPU scheduling, presentation and driver settings.' },
-  { id: 'input', title: 'Input', blurb: 'Mouse and keyboard response.' },
+  { id: 'input', title: 'Input & audio', blurb: 'Mouse, keyboard and controller response, and game sound.' },
   { id: 'network', title: 'Network', blurb: 'Packet timing, adapters and DNS.' },
   { id: 'memory', title: 'Memory & storage', blurb: 'Paging, compression and file system overhead.' },
   { id: 'services', title: 'Services', blurb: 'Background services most gaming PCs never use.' },
@@ -16,6 +16,14 @@ export const CATEGORIES: CategoryInfo[] = [
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [
+  'input.ducking',
+  'memory.longpaths',
+  'privacy.ads',
+  'privacy.search',
+  'privacy.tracking',
+  'privacy.ceip',
+  'privacy.remoteassist',
+  'visuals.aeroshake',
   'latency.fth',
   'power.plan',
   'power.throttling',
@@ -64,6 +72,11 @@ export const RECOMMENDED = [
 
 const COMPETITIVE = [
   ...RECOMMENDED,
+  'power.boost',
+  'power.epp',
+  'power.disk',
+  'net.rsc',
+  'latency.maintenance',
   'power.parking',
   'power.aspm',
   'power.faststartup',
@@ -108,6 +121,11 @@ export const DEBLOAT_TWEAKS = [
   'services.sysmain',
   'services.unused',
   'services.xbox',
+  'services.edgeupdate',
+  'services.extras',
+  'debloat.phonelink',
+  'debloat.cortana',
+  'privacy.ads',
   'net.do',
   'updates.store'
 ]

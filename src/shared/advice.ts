@@ -28,6 +28,20 @@ const AVOID: Record<string, Rule[]> = {
     (s) => onBattery(s) && 'This is a laptop. With dynamic tick off the processor wakes a thousand times a second even when idle, which costs battery.',
     (s) => s.virtualMachine && 'This is a virtual machine, where timer changes are handled by the host and can make timing worse.'
   ],
+  'latency.spectre': [
+    (s) =>
+      `These mitigations stop programs and websites from reading memory that belongs to other apps. ${modernCpu(s.cpu) ? `Your ${shortCpu(s.cpu)} has the fixes built into the chip, so turning them off gains almost nothing.` : 'Turning them off trades real protection for a few percent.'}`
+  ],
+  'latency.vbs': [
+    (s) =>
+      `Virtualization-based security protects your sign-in details and blocks kernel-level malware. ${modernCpu(s.cpu) ? `Your ${shortCpu(s.cpu)} runs it with hardware support, so the cost in games is small.` : 'It costs some performance on this processor, but turning it off removes real protection.'} Some anti-cheat systems also require it.`
+  ],
+  'power.boost': [(s) => onBattery(s) && 'This is a laptop. Aggressive boost makes a thin cooling system run hot and loud, and drains the battery faster.'],
+  'power.epp': [(s) => onBattery(s) && 'This is a laptop. Telling the processor to ignore power saving costs battery life and heat.'],
+  'power.disk': [(s) => onBattery(s) && 'This is a laptop. Drives that never power down shorten battery life.'],
+  'services.bluetooth': [(s) => s.bluetooth && 'This PC has Bluetooth. Controllers, headsets, mice and keyboards connected over it stop working while this is on.'],
+  'net.teredo': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox party chat and multiplayer use Teredo to connect players.'],
+  'memory.svchost': [(s) => s.ramGb < 8 && `This PC has ${gb(s.ramGb)} of memory. Windows already groups services on PCs this size, so there is nothing to gain.`],
   'latency.hvci': [
     (s) =>
       `Memory Integrity blocks malicious drivers from taking over Windows. ${
@@ -63,6 +77,9 @@ const PROMOTE: Record<string, Rule> = {
   'memory.pagingexec': (s) => s.ramGb >= 16 && `${gb(s.ramGb)} of memory is plenty to keep Windows itself in RAM.`,
   'graphics.ulps': (s) => s.gpuVendors.includes('amd') && 'AMD graphics found.',
   'graphics.nvidia': (s) => s.gpuVendors.includes('nvidia') && 'NVIDIA graphics found.',
+  'power.boost': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
+  'power.epp': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
+  'memory.ntfsmem': (s) => s.ramGb >= 16 && `${gb(s.ramGb)} of memory leaves room for a larger file system cache.`,
   'privacy.bgapps': (s) => s.ramGb <= 8 && `With ${gb(s.ramGb)} of memory, every background app takes room from your game.`,
   'visuals.effects': (s) => integratedOnly(s) && 'Integrated graphics: fewer desktop effects leave more of it for games.',
   'visuals.transparency': (s) => integratedOnly(s) && 'Integrated graphics: fewer desktop effects leave more of it for games.'

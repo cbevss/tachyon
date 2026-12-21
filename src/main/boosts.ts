@@ -230,6 +230,107 @@ export const BOOST_TASKS: BoostTask[] = [
       Clear-DnsClientCache -ErrorAction SilentlyContinue
       return @{ message = 'Restart your PC to finish the reset' }`
   ),
+  psTask(
+    {
+      id: 'clean.thumbs',
+      title: 'Rebuild thumbnail and icon caches',
+      description: 'Deletes the thumbnail and icon caches, which grow without limit and cause blank or wrong icons when they get damaged. Windows rebuilds them as you browse. Caches in use are skipped until the next sign-in.'
+    },
+    String.raw`
+      $f = [int64]0
+      foreach ($x in @(Get-ChildItem -LiteralPath "$env:LOCALAPPDATA\Microsoft\Windows\Explorer" -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^(thumbcache|iconcache)_.*\.db$' })) {
+        $len = $x.Length
+        try { Remove-Item -LiteralPath $x.FullName -Force -ErrorAction Stop; $f += $len } catch {}
+      }
+      return @{ freed = $f }`
+  ),
+  psTask(
+    {
+      id: 'clean.prefetch',
+      title: 'Clear the Prefetch folder',
+      description: 'Deletes the launch traces Windows keeps for every program you have ever run. Clears out entries for games and apps you removed. The first launch of each app afterwards is slightly slower while Windows records it again.'
+    },
+    String.raw`return @{ freed = [int64](Clear-Folder "$env:SystemRoot\Prefetch") }`
+  ),
+  psTask(
+    {
+      id: 'clean.logs',
+      title: 'Clean Windows log files',
+      description: 'Deletes servicing, setup and update log files older than a day. They are only useful when diagnosing a failed update and can grow to gigabytes.'
+    },
+    String.raw`
+      $f = [int64]0
+      foreach ($d in @("$env:SystemRoot\Logs\CBS", "$env:SystemRoot\Logs\DISM", "$env:SystemRoot\Logs\WindowsUpdate", "$env:SystemRoot\Panther", "$env:SystemRoot\Logs\MoSetup")) {
+        if (Test-Path -LiteralPath $d) { $f += Clear-Folder $d 24 }
+      }
+      return @{ freed = $f }`
+  ),
+  psTask(
+    {
+      id: 'clean.browser',
+      title: 'Clear browser caches',
+      description: 'Deletes cached page files from Chrome, Edge, Brave, Opera, Opera GX, Vivaldi and Firefox. Your sign-ins, history, bookmarks and passwords are not touched. Close your browsers first: files in use are skipped.'
+    },
+    String.raw`
+      $f = [int64]0
+      $roots = @(
+        "$env:LOCALAPPDATA\Google\Chrome\User Data", "$env:LOCALAPPDATA\Microsoft\Edge\User Data", "$env:LOCALAPPDATA\BraveSoftware\Brave-Browser\User Data",
+        "$env:LOCALAPPDATA\Vivaldi\User Data", "$env:LOCALAPPDATA\Opera Software\Opera Stable", "$env:LOCALAPPDATA\Opera Software\Opera GX Stable"
+      )
+      foreach ($r in $roots) {
+        if (-not (Test-Path -LiteralPath $r)) { continue }
+        # Profiles sit one level down in Chromium browsers and at the root in Opera.
+        $profiles = @($r) + @(Get-ChildItem -LiteralPath $r -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq 'Default' -or $_.Name -like 'Profile *' } | ForEach-Object { $_.FullName })
+        foreach ($p in $profiles) {
+          foreach ($c in @('Cache\Cache_Data', 'Cache', 'Code Cache', 'GPUCache')) {
+            $d = Join-Path $p $c
+            if (Test-Path -LiteralPath $d) { $f += Clear-Folder $d }
+          }
+        }
+      }
+      $ff = "$env:LOCALAPPDATA\Mozilla\Firefox\Profiles"
+      if (Test-Path -LiteralPath $ff) {
+        foreach ($p in @(Get-ChildItem -LiteralPath $ff -Directory -ErrorAction SilentlyContinue)) {
+          $d = Join-Path $p.FullName 'cache2'
+          if (Test-Path -LiteralPath $d) { $f += Clear-Folder $d }
+        }
+      }
+      return @{ freed = $f }`
+  ),
+  psTask(
+    {
+      id: 'clean.eventlogs',
+      title: 'Clear Windows event logs',
+      description: 'Empties every Windows event log. Frees a little space and makes Event Viewer quick to open, but removes the record of past crashes and errors.',
+      destructive: true
+    },
+    String.raw`
+      $n = 0
+      foreach ($l in @(& wevtutil.exe el 2>$null)) {
+        & wevtutil.exe cl "$l" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $n++ }
+      }
+      return @{ message = "Cleared $n logs" }`,
+    600_000
+  ),
+  psTask(
+    {
+      id: 'sys.defrag',
+      title: 'Defragment hard drives',
+      description: 'Defragments every hard drive, so games stored on them load faster. SSDs are skipped: they do not need it. Can take a long time on a full drive.',
+      slow: true
+    },
+    String.raw`
+      $done = @()
+      foreach ($d in @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { "$($_.MediaType)" -eq 'HDD' })) {
+        foreach ($p in @(Get-Partition -DiskNumber ([int]$d.DeviceId) -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter })) {
+          try { Optimize-Volume -DriveLetter $p.DriveLetter -Defrag -ErrorAction Stop; $done += "$($p.DriveLetter):" } catch {}
+        }
+      }
+      if ($done.Count -eq 0) { return @{ message = 'No hard drives to defragment' } }
+      return @{ message = "Defragmented $($done -join ', ')" }`,
+    7_200_000
+  ),
   {
     id: 'sys.restorepoint',
     title: 'Create a restore point',
@@ -254,7 +355,7 @@ export const BUILTIN_GROUPS: BoostGroup[] = [
   {
     id: 'deep',
     title: 'Deep clean',
-    tasks: ['clean.temp', 'clean.shader', 'clean.wu', 'clean.do', 'clean.dumps', 'sys.trim'],
+    tasks: ['clean.temp', 'clean.shader', 'clean.wu', 'clean.do', 'clean.dumps', 'clean.logs', 'clean.thumbs', 'sys.trim'],
     schedule: 'manual',
     builtin: true
   },

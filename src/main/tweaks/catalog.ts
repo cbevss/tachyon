@@ -1407,6 +1407,451 @@ export const TWEAKS: TweakDef[] = [
     ]
   },
 
+  /* ============================== ADDED IN 1.5 ============================== */
+  {
+    id: 'power.boost',
+    category: 'power',
+    title: 'Aggressive processor boost',
+    description:
+      'Sets processor boost mode on your current plan to Aggressive, so the CPU reaches its top turbo clocks faster when a game asks for them. Uses a little more power and runs warmer.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('SUB_PROCESSOR', 'PERFBOOSTMODE'),
+    script: currentPlanSetting('SUB_PROCESSOR', 'PERFBOOSTMODE', 2, 1)
+  },
+  {
+    id: 'power.epp',
+    category: 'power',
+    title: 'Favor performance over power saving',
+    description:
+      'Sets the processor energy preference on your current plan to full performance. Modern CPUs use this hint to decide how quickly to raise their clocks, so frame times get steadier at the cost of some idle power.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('SUB_PROCESSOR', 'PERFEPP'),
+    script: currentPlanSetting('SUB_PROCESSOR', 'PERFEPP', 0, 50)
+  },
+  {
+    id: 'power.disk',
+    category: 'power',
+    title: 'Never power down drives',
+    description: 'Stops Windows from switching idle drives off on your current plan. Prevents the short freeze when a game reads from a drive that had gone to sleep.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('SUB_DISK', 'DISKIDLE'),
+    script: currentPlanSetting('SUB_DISK', 'DISKIDLE', 0, 1200)
+  },
+  {
+    id: 'latency.maintenance',
+    category: 'latency',
+    title: 'Turn off automatic maintenance',
+    description:
+      'Stops the daily background maintenance run, which can start drive optimization, diagnostics and scans while you are idle in a lobby or mid-game. Windows Update and Defender real-time protection are not affected.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Scheduled drive optimization (TRIM and defragmentation) and scheduled Defender scans stop running on their own while this is on. Run them yourself now and then, for example with the TRIM Boost-Up.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Schedule\\Maintenance', name: 'MaintenanceDisabled', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'latency.spectre',
+    category: 'latency',
+    title: 'Turn off Spectre and Meltdown mitigations',
+    description:
+      'Disables the Windows protections against speculative-execution attacks. They cost a few percent on older processors, mostly in disk- and system-call-heavy work. Needs a restart.',
+    impact: 1,
+    risk: 'advanced',
+    reboot: true,
+    warning:
+      'These mitigations stop websites and programs from reading memory they should not see, including passwords held by other apps. Turning them off removes that protection for a gain that is close to zero on processors made after 2019.',
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management', name: 'FeatureSettingsOverride', kind: 'DWord', value: 3 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management', name: 'FeatureSettingsOverrideMask', kind: 'DWord', value: 3 }
+    ]
+  },
+  {
+    id: 'latency.vbs',
+    category: 'latency',
+    title: 'Turn off virtualization-based security',
+    description:
+      'Stops Windows from running its security core inside a hypervisor. With it on, every game runs on top of that hypervisor, which costs some frames on older processors. Needs a restart.',
+    impact: 2,
+    risk: 'advanced',
+    reboot: true,
+    warning:
+      'Virtualization-based security protects sign-in credentials and blocks kernel-level malware. Turning it off also turns off Memory Integrity and Credential Guard. Some anti-cheat systems require it. If your organization enforces it, this change has no effect.',
+    applicable: String.raw`return (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard')`,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard', name: 'EnableVirtualizationBasedSecurity', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'input.winkey',
+    category: 'input',
+    title: 'Turn off the Windows keys',
+    description:
+      'Disables both Windows keys at the keyboard driver, so a slip of the thumb never throws you out of a match to the Start menu. Shortcuts that use the Windows key stop working too. Needs a restart to turn on or off.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Every Windows-key shortcut stops working, including Win+Shift+S for screenshots, Win+G for the Game Bar and Win+L to lock the PC.',
+    // No def: Windows has no Scancode Map by default. A different remap the user made is kept in the backup.
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Keyboard Layout', name: 'Scancode Map', kind: 'Binary', value: '00000000000000000300000000005BE000005CE000000000' }]
+  },
+  {
+    id: 'input.langhotkey',
+    category: 'input',
+    title: 'Turn off the language switch shortcut',
+    description:
+      'Stops Alt+Shift and Ctrl+Shift from switching your keyboard language or layout. Both are easy to hit by accident in games, and suddenly your keys type the wrong characters. You can still switch from the taskbar or with Win+Space.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [
+      { path: 'HKCU\\Keyboard Layout\\Toggle', name: 'Hotkey', kind: 'String', value: '3', def: '1' },
+      { path: 'HKCU\\Keyboard Layout\\Toggle', name: 'Language Hotkey', kind: 'String', value: '3', def: '1' },
+      { path: 'HKCU\\Keyboard Layout\\Toggle', name: 'Layout Hotkey', kind: 'String', value: '3', def: '2' }
+    ]
+  },
+  {
+    id: 'input.ducking',
+    category: 'input',
+    title: 'Keep game volume up during voice chat',
+    description:
+      'Stops Windows from lowering every other sound by 80% whenever it thinks you are on a call. Discord and in-game voice chat trigger this, which makes footsteps and callouts hard to hear.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Multimedia\\Audio', name: 'UserDuckingPreference', kind: 'DWord', value: 3 }]
+  },
+  {
+    id: 'net.rsc',
+    category: 'network',
+    title: 'Turn off receive segment coalescing',
+    description:
+      'Stops the network adapter from holding incoming packets back to merge them into larger ones. Merging saves processor time on big downloads but delays the small, frequent packets games send. Takes effect after a restart, so your connection is never interrupted.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    applicable: String.raw`
+      $a = Get-PrimaryAdapter
+      if (-not $a) { return $false }
+      return (@(Get-NetAdapterRsc -Name $a.Name -ErrorAction SilentlyContinue).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
+        $r = @(Get-NetAdapterRsc -Name $a.Name -ErrorAction SilentlyContinue)
+        if ($r.Count -eq 0) { return $false }
+        foreach ($x in $r) { if ($x.IPv4Enabled -or $x.IPv6Enabled) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
+        $r = Get-NetAdapterRsc -Name $a.Name -ErrorAction Stop | Select-Object -First 1
+        $st = @{ adapter = $a.Name; v4 = [bool]$r.IPv4Enabled; v6 = [bool]$r.IPv6Enabled }
+        Disable-NetAdapterRsc -Name $a.Name -NoRestart -ErrorAction Stop
+        return $st`,
+      revert: String.raw`
+        $name = $null; $v4 = $true; $v6 = $true
+        if ($null -ne $State -and $State.adapter) { $name = [string]$State.adapter; if (-not ($State.v4 -or $State.v6)) { $v4 = $true; $v6 = $true } else { $v4 = [bool]$State.v4; $v6 = [bool]$State.v6 } }
+        if (-not $name -or -not (Get-NetAdapter -Name $name -ErrorAction SilentlyContinue)) { $a = Get-PrimaryAdapter; if (-not $a) { return }; $name = $a.Name }
+        if ($v4) { Enable-NetAdapterRsc -Name $name -IPv4 -NoRestart -ErrorAction SilentlyContinue }
+        if ($v6) { Enable-NetAdapterRsc -Name $name -IPv6 -NoRestart -ErrorAction SilentlyContinue }`
+    }
+  },
+  {
+    id: 'net.teredo',
+    category: 'network',
+    title: 'Turn off IPv6 tunneling',
+    description:
+      'Disables Teredo, 6to4 and ISATAP, old systems that tunnel IPv6 through IPv4. They add background traffic and extra network interfaces that almost no game uses. Real IPv6 from your provider keeps working.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Xbox party chat and some Xbox and Microsoft Store multiplayer games use Teredo to connect players. If you play those, leave this off.',
+    reg: [
+      { path: `${POL}\\TCPIP\\v6Transition`, name: 'Teredo_State', kind: 'String', value: 'Disabled' },
+      { path: `${POL}\\TCPIP\\v6Transition`, name: '6to4_State', kind: 'String', value: 'Disabled' },
+      { path: `${POL}\\TCPIP\\v6Transition`, name: 'ISATAP_State', kind: 'String', value: 'Disabled' }
+    ]
+  },
+  {
+    id: 'memory.svchost',
+    category: 'memory',
+    title: 'Group Windows services into fewer processes',
+    description:
+      'Windows gives almost every service its own process on PCs with more than 3.5 GB of memory. This raises that threshold to your installed memory, so services share processes again: dozens fewer background processes and a few hundred megabytes back. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'When services share a process, one crashing service takes its neighbors down with it, and Task Manager can no longer show which service is using memory.',
+    script: {
+      check: String.raw`
+        $kb = [uint64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB)
+        $r = Read-Reg 'HKLM\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB'
+        return ($r.exists -and [uint64]$r.value -ge $kb)`,
+      apply: String.raw`
+        $kb = [uint64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB) + 1024
+        if ($kb -gt 4294967295) { $kb = 4294967295 }
+        $r = Read-Reg 'HKLM\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB'
+        Write-Reg 'HKLM\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB' 'DWord' ([uint32]$kb)
+        return @{ saved = $r }`,
+      revert: String.raw`
+        $kb = [uint64]((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1KB)
+        $prev = [uint32]3670016
+        if ($null -ne $State -and $State.saved -and $State.saved.exists -and [uint64]$State.saved.value -lt $kb) { $prev = [uint32]$State.saved.value }
+        Write-Reg 'HKLM\SYSTEM\CurrentControlSet\Control' 'SvcHostSplitThresholdInKB' 'DWord' $prev`
+    }
+  },
+  {
+    id: 'memory.ntfsmem',
+    category: 'memory',
+    title: 'Larger file system cache',
+    description: 'Lets NTFS keep more of its file tables in memory, which speeds up loading from large game folders with many small files. Uses some extra memory. Needs a restart.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', name: 'NtfsMemoryUsage', kind: 'DWord', value: 2, def: 0 }]
+  },
+  {
+    id: 'memory.longpaths',
+    category: 'memory',
+    title: 'Allow long file paths',
+    description: 'Lifts the 260-character limit on file paths. Mod managers, shader caches and game launchers with deep folders stop failing with "path too long" errors.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\FileSystem', name: 'LongPathsEnabled', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'services.diag',
+    category: 'services',
+    title: 'Turn off diagnostics services',
+    description:
+      'Disables the Diagnostic Policy services and the Program Compatibility Assistant. They watch apps for problems and offer troubleshooters, which costs background processor time and the occasional pop-up after a game closes.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'The built-in Windows troubleshooters, including the network troubleshooter, stop working while this is on.',
+    services: [
+      { name: 'DPS', start: 4, def: 2 },
+      { name: 'WdiServiceHost', start: 4, def: 3 },
+      { name: 'WdiSystemHost', start: 4, def: 3 },
+      { name: 'PcaSvc', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.bluetooth',
+    category: 'services',
+    title: 'Turn off Bluetooth services',
+    description: 'Disables the Bluetooth support, audio and hands-free services. Worth it only on PCs that never use a Bluetooth controller, headset, mouse or keyboard.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Every Bluetooth device stops working while this is on: controllers, headsets, mice, keyboards and phone links.',
+    services: [
+      { name: 'bthserv', start: 4, def: 3 },
+      { name: 'BTAGService', start: 4, def: 3 },
+      { name: 'BthAvctpSvc', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.edgeupdate',
+    category: 'services',
+    title: 'Turn off Edge background updaters',
+    description: 'Disables the Microsoft Edge update services that wake up on a timer whether or not you use Edge. Edge still updates when you open its About page.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Edge and the WebView2 runtime many apps and launchers are built on stop updating themselves, so security fixes arrive only when you update by hand.',
+    services: [
+      { name: 'edgeupdate', start: 4, def: 2 },
+      { name: 'edgeupdatem', start: 4, def: 3 },
+      { name: 'MicrosoftEdgeElevationService', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.extras',
+    category: 'services',
+    title: 'Turn off phone, wallet, hotspot and media sharing services',
+    description: 'Disables Phone Service, Wallet, Mobile Hotspot, Windows Media Player network sharing and the Windows Insider service. None of them are used for gaming.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Sharing this PC’s internet as a hotspot, streaming your media library to other devices and joining the Windows Insider Program stop working while this is on.',
+    services: [
+      { name: 'PhoneSvc', start: 4, def: 3 },
+      { name: 'WalletService', start: 4, def: 3 },
+      { name: 'icssvc', start: 4, def: 3 },
+      { name: 'WMPNetworkSvc', start: 4, def: 3 },
+      { name: 'wisvc', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'privacy.ads',
+    category: 'privacy',
+    title: 'Remove ads from Start, Settings and Explorer',
+    description:
+      'Turns off Start menu recommendations and account nags, the suggested content in Settings, sync-provider ads in File Explorer, the "finish setting up your device" screens and experiences tailored from your diagnostic data.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'Start_IrisRecommendations', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'Start_AccountNotifications', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'ShowSyncProviderNotifications', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SubscribedContent-338393Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: CDM, name: 'SubscribedContent-310093Enabled', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Privacy', name: 'TailoredExperiencesWithDiagnosticDataEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement', name: 'ScoobeSystemSettingEnabled', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'privacy.search',
+    category: 'privacy',
+    title: 'Search without highlights and cloud results',
+    description: 'Removes the daily "search highlights" artwork and news from the search box, and stops Windows Search from looking through your Microsoft and work accounts and keeping a search history on this device.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings', name: 'IsDynamicSearchBoxEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings', name: 'IsMSACloudSearchEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings', name: 'IsAADCloudSearchEnabled', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings', name: 'IsDeviceSearchHistoryEnabled', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'privacy.tracking',
+    category: 'privacy',
+    title: 'Stop app launch and language tracking',
+    description: 'Stops Windows from recording which apps you open to rank Start and search results, and stops websites from reading your language list.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'Start_TrackProgs', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Control Panel\\International\\User Profile', name: 'HttpAcceptLanguageOptOut', kind: 'DWord', value: 1, def: 0 }
+    ]
+  },
+  {
+    id: 'privacy.ceip',
+    category: 'privacy',
+    title: 'Leave the Customer Experience Improvement Program',
+    description: 'Stops Windows from collecting and uploading usage statistics for the Customer Experience Improvement Program.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\SQMClient\\Windows', name: 'CEIPEnable', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.clipboard',
+    category: 'privacy',
+    title: 'Keep the clipboard on this PC',
+    description: 'Stops Windows from syncing what you copy to Microsoft’s cloud and your other devices. Clipboard history on this PC (Win+V) keeps working.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\System`, name: 'AllowCrossDeviceClipboard', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.remoteassist',
+    category: 'privacy',
+    title: 'Turn off Remote Assistance',
+    description: 'Stops this PC from accepting Remote Assistance invitations, a way for someone else to view and control your desktop. Closes a door that scammers like to use.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Remote Assistance', name: 'fAllowToGetHelp', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'visuals.notifications',
+    category: 'visuals',
+    title: 'Turn off notification pop-ups',
+    description: 'Stops apps and Windows from sliding notifications over the corner of your screen, where they cover the minimap and can pull a fullscreen game out of focus.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'You stop seeing every notification pop-up, including messages, calendar reminders and download prompts. They are not kept for later.',
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications', name: 'ToastEnabled', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'visuals.taskbar',
+    category: 'visuals',
+    title: 'Slim taskbar',
+    description: 'Hides the search box and the Task View button from the taskbar. Search still opens when you press the Windows key and type.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Search', name: 'SearchboxTaskbarMode', kind: 'DWord', value: 0, def: 2 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'ShowTaskViewButton', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'visuals.aeroshake',
+    category: 'visuals',
+    title: 'Turn off shake to minimize',
+    description: 'Stops Windows from minimizing every other window when you drag one back and forth quickly, which happens by accident when moving a windowed game.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'DisallowShaking', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'visuals.fileext',
+    category: 'visuals',
+    title: 'Show file extensions',
+    description: 'Shows the ending of every file name, such as .exe, .cfg or .ini. Makes editing game config files easier, and makes a "photo.jpg.exe" trick obvious.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'HideFileExt', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'visuals.thispc',
+    category: 'visuals',
+    title: 'Open File Explorer to This PC',
+    description: 'File Explorer opens on your drives instead of the Home page, which loads recent files and cloud recommendations first.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'LaunchTo', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.startupsound',
+    category: 'visuals',
+    title: 'Turn off the startup sound',
+    description: 'Windows starts without playing its startup chime.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Authentication\\LogonUI\\BootAnimation', name: 'DisableStartupSound', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'debloat.phonelink',
+    category: 'debloat',
+    title: 'Turn off Phone Link',
+    description: 'Stops Windows from linking to your phone and running the Phone Link connection in the background.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Phone Link stops working: no texts, calls or phone notifications on this PC.',
+    reg: [{ path: `${POL}\\System`, name: 'EnableMmx', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'debloat.cortana',
+    category: 'debloat',
+    title: 'Turn off Cortana',
+    description: 'Stops Cortana from running and listening in the background on Windows 10.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return ([Environment]::OSVersion.Version.Build -lt 22000)`,
+    reg: [{ path: `${POL}\\Windows Search`, name: 'AllowCortana', kind: 'DWord', value: 0 }]
+  },
+
   /* ============================== DEBLOAT ============================== */
   {
     id: 'debloat.appraiser',

@@ -60,6 +60,21 @@ describe('advice', () => {
     expect(advise('latency.hvci', desktop).reason).toContain('Ryzen 7 7700')
   })
 
+  it('rates the changes added in 1.5', () => {
+    expect(level('latency.vbs', desktop)).toBe('avoid')
+    expect(level('latency.spectre', desktop)).toBe('avoid')
+    expect(level('services.bluetooth', desktop)).toBe('avoid')
+    expect(level('services.bluetooth', { ...desktop, bluetooth: false })).not.toBe('avoid')
+    expect(level('net.teredo', { ...desktop, xboxApp: true })).toBe('avoid')
+    expect(level('net.teredo', desktop)).not.toBe('avoid')
+    expect(level('power.boost', desktop)).toBe('recommended')
+    expect(level('power.boost', laptop)).toBe('avoid')
+    expect(level('power.epp', laptop)).toBe('avoid')
+    expect(level('power.disk', laptop)).toBe('avoid')
+    expect(level('memory.ntfsmem', desktop)).toBe('recommended')
+    expect(level('privacy.ads', desktop)).toBe('recommended')
+  })
+
   it('falls back to the general list when specs are unknown', () => {
     expect(level('power.plan', null as unknown as SystemInfo)).toBe('recommended')
     expect(level('latency.hvci', null as unknown as SystemInfo)).toBe('neutral')

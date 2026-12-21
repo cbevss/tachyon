@@ -126,6 +126,11 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
       // A change that is already on is turned off and back on, so the PC ends as it started and
       // the apply records a real previous state instead of its own. Without the app's backup some
       // changes deliberately leave things as they are on revert, so only the re-apply is checked.
+      // Turning a partly-on change off resets every part of it, which would not leave the PC as it was.
+      if (before === 'partial') {
+        results.push(`${t.id}: partly on already, left alone`)
+        return
+      }
       if (before === 'applied') {
         const reverted = await engine.revert(t.id)
         expect(reverted.error, `${t.id} revert`).toBeUndefined()
