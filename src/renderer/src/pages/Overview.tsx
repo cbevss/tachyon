@@ -26,12 +26,20 @@ export function Overview(): React.JSX.Element {
   // Recommended is worked out per PC: see shared/advice.ts.
   const recLeft = tweaks.filter((t) => t.advice.level === 'recommended' && t.state !== 'applied' && t.state !== 'unsupported')
 
+  // After an update, anything left is usually what that update added: say so, instead of looking held back.
+  const recNew = recLeft.filter((t) => t.isNew).length
+
   const applyRecommended = async (): Promise<void> => {
     const ok = await confirm({
       title: `Apply ${recLeft.length} recommended changes?`,
       body: (
         <>
           <p>These are the changes that suit this PC{sys ? ` (${pcTraits(sys).slice(0, 3).join(', ').toLowerCase()})` : ''}.</p>
+          {recNew > 0 && (
+            <p>
+              {recNew === recLeft.length ? (recNew === 1 ? 'It was' : 'They were') : `${recNew} of them were`} added by the latest Tachyon update, which is why {recNew === 1 && recLeft.length === 1 ? 'it was' : 'they were'} not offered before.
+            </p>
+          )}
           <p>Tachyon backs up every value before it changes it, and creates a restore point first if that is turned on in Settings.</p>
           <p>You can turn any change off again from Optimize.</p>
         </>
@@ -90,7 +98,7 @@ export function Overview(): React.JSX.Element {
           <div className="hero-actions">
             {tweaksLoading && !tweaks.length ? null : recLeft.length > 0 ? (
               <Button variant="primary" onClick={() => void applyRecommended()} disabled={tweaksLoading}>
-                Apply {recLeft.length} recommended changes
+                {recNew > 0 && recNew === recLeft.length ? `Apply ${recNew} new recommended ${recNew === 1 ? 'change' : 'changes'}` : `Apply ${recLeft.length} recommended ${recLeft.length === 1 ? 'change' : 'changes'}`}
               </Button>
             ) : (
               <span className="done-note">Every recommended change is on.</span>

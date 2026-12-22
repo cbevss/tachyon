@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { advise } from '../src/shared/advice'
-import { PRESETS, RECOMMENDED } from '../src/shared/catalog-meta'
+import { NEW_IN_THIS_VERSION, PRESETS, RECOMMENDED } from '../src/shared/catalog-meta'
 import type { SystemInfo } from '../src/shared/types'
 import { PLAN_SETTINGS, TWEAKS } from '../src/main/tweaks/catalog'
 
@@ -72,6 +72,13 @@ describe('turning changes on and off independently', () => {
     for (const t of TWEAKS.filter((x) => x.script)) {
       for (const k of ['check', 'apply', 'revert'] as const) expect((t.script![k] ?? '').trim().length, `${t.id} ${k}`).toBeGreaterThan(10)
     }
+  })
+})
+
+describe('new in this version', () => {
+  it('only lists changes that exist', () => {
+    const ids = new Set(TWEAKS.map((t) => t.id))
+    for (const id of NEW_IN_THIS_VERSION) expect(ids.has(id), id).toBe(true)
   })
 })
 

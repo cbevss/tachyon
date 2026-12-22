@@ -57,6 +57,8 @@ export interface TweakView extends TweakMeta {
   error?: string
   hasBackup: boolean
   advice: Advice
+  /** Added by the update the user is on now, so it was not there to turn on before. */
+  isNew?: boolean
   /** On because Windows or a driver set it, not Tachyon. It cannot be turned off here. */
   locked?: boolean
 }

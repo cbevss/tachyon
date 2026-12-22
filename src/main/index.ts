@@ -19,7 +19,7 @@ import type {
   TweakState,
   TweakView
 } from '@shared/types'
-import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS } from '@shared/catalog-meta'
+import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, NEW_IN_THIS_VERSION } from '@shared/catalog-meta'
 import { JsonFile } from './store'
 import { ps, psq } from './ps'
 import * as native from './native'
@@ -68,6 +68,7 @@ const store = {
   gameMode: new JsonFile<GameModeSettings>(join(dataDir, 'gamemode.json'), DEFAULT_GAME_MODE),
   backups: new JsonFile<Record<string, Backup>>(join(dataDir, 'backups.json'), {}),
   profiles: new JsonFile<Profile[]>(join(dataDir, 'profiles.json'), []),
+  known: new JsonFile<{ version: string; ids: string[]; added: string[] }>(join(dataDir, 'known.json'), { version: '', ids: [], added: [] }),
   boosts: new JsonFile<{ groups: BoostGroup[]; history: BoostRun[]; seenBuiltins: string[] }>(join(dataDir, 'boosts.json'), { groups: BUILTIN_GROUPS, history: [], seenBuiltins: [] }),
   games: new JsonFile<{ detected: GameEntry[]; custom: GameEntry[]; noTrigger: string[] }>(join(dataDir, 'games.json'), {
     detected: [],
@@ -101,6 +102,18 @@ const engine = new TweakEngine(TWEAKS, {
 let win: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+// Which changes arrived with the version running now. Worked out once per version from the list
+// the previous version knew; a copy that never kept that list falls back to this release's own.
+const newIds = ((): Set<string> => {
+  const known = store.known.get()
+  if (known.version !== app.getVersion()) {
+    const all = TWEAKS.map((t) => t.id)
+    const existing = Object.keys(store.backups.get()).length > 0
+    const added = known.ids.length ? all.filter((id) => !known.ids.includes(id)) : existing ? NEW_IN_THIS_VERSION.filter((id) => all.includes(id)) : []
+    store.known.set({ version: app.getVersion(), ids: all, added })
+  }
+  return new Set(store.known.get().added)
+})()
 let statusCache: Record<string, TweakState> = {}
 let errors: Record<string, string> = {}
 let restorePointDone = false
@@ -151,6 +164,7 @@ function tweakViews(): TweakView[] {
     error: errors[id],
     hasBackup: !!backups[id],
     advice: advise(id, sysInfo),
+    isNew: newIds.has(id) || undefined,
     locked: statusCache[id] === 'applied' && !backups[id] && (nativeOn.has(id) || !!TWEAK_MAP.get(id)?.inherent)
   }))
 }

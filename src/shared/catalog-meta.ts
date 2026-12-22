@@ -15,8 +15,20 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'debloat', title: 'Debloat', blurb: 'Background scans, promoted apps and OEM extras Windows adds on its own.' }
 ]
 
+/**
+ * The changes this release added. Someone who already turned on everything recommended sees new
+ * recommendations after an update; these are labelled so it is clear where they came from.
+ * Replace the list with each release (tests check every id exists).
+ */
+export const NEW_IN_THIS_VERSION: string[] = ['power.pcores', 'power.maintwake', 'net.smb', 'services.wer', 'privacy.appdiag', 'privacy.msgsync', 'privacy.onlinetips', 'privacy.thirdparty', 'visuals.lockblur', 'updates.pin']
+
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [
+  'power.maintwake',
+  'net.hotspot',
+  'privacy.appdiag',
+  'privacy.onlinetips',
+  'privacy.thirdparty',
   'input.accesskeys',
   'services.linktrack',
   'visuals.foldertype',
@@ -88,6 +100,7 @@ export const RECOMMENDED = [
 
 const COMPETITIVE = [
   ...RECOMMENDED,
+  'power.pcores',
   'power.storport',
   'net.ndu',
   'debloat.tasks',

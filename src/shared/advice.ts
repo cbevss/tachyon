@@ -81,6 +81,7 @@ const AVOID: Record<string, Rule[]> = {
   'services.geo': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need the location service.'],
   'services.hello': [(s) => s.isLaptop && 'This is a laptop. Most have a fingerprint reader or a Windows Hello camera, which this turns off.'],
   'services.iphelper': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox party chat and multiplayer connect players through the tunnels this service runs.'],
+  'services.hyperv': [(s) => s.virtualMachine && 'This Windows runs inside a virtual machine, which needs these services to talk to its host.'],
   'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
 }
 
@@ -89,6 +90,7 @@ const managed: Rule = (s) => s.managed && 'This PC is joined to a work or school
 
 /** Changes that are worth turning on because of what this PC is. */
 const PROMOTE: Record<string, Rule> = {
+  'services.hyperv': (s) => !s.virtualMachine && 'This is a real PC, not a virtual machine, so these services have nothing to do.',
   'power.parking': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save, so cores can stay awake.',
   'power.aspm': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
   'memory.pagingexec': (s) => s.ramGb >= 16 && `${gb(s.ramGb)} of memory is plenty to keep Windows itself in RAM.`,

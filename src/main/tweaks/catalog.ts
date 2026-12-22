@@ -141,6 +141,8 @@ function currentPlanSetting(sub: string, setting: string, value: number, def: nu
   }
 }
 
+const CV = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
+const WU_POL = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate'
 const WU_UX = 'HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'
 const PAUSE_VALUES = ['PauseUpdatesStartTime', 'PauseUpdatesExpiryTime', 'PauseFeatureUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesStartTime', 'PauseQualityUpdatesEndTime']
 /** Scheduled tasks 'debloat.tasks' switches off, as [folder, name]. Missing ones are skipped. */
@@ -2983,6 +2985,144 @@ export const TWEAKS: TweakDef[] = [
         $items = @()
         if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-TaskList ${psq(MORE_TASKS)} | ForEach-Object { @{ path = $_.TaskPath; name = $_.TaskName } }) }
         foreach ($i in $items) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }`
+    }
+  },
+
+  /* ============================== ADDED IN 1.9 ============================== */
+  {
+    id: 'power.pcores',
+    category: 'power',
+    title: 'Send game threads to the fastest cores',
+    description: 'On processors that mix fast and efficient cores, tells Windows on your current plan to put running threads on the fast cores first and only spill over to the efficient ones when those are full.',
+    impact: 2,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('54533251-82be-4824-96c1-47b60b740d00', '93b8b6dc-0698-4d1c-9ee4-0644e900c85d'),
+    script: currentPlanSetting('54533251-82be-4824-96c1-47b60b740d00', '93b8b6dc-0698-4d1c-9ee4-0644e900c85d', 2, 5)
+  },
+  {
+    id: 'power.maintwake',
+    category: 'power',
+    title: 'Do not wake the PC for maintenance',
+    description: 'Stops Windows from waking a sleeping PC in the middle of the night to run its automatic maintenance. Maintenance still runs while the PC is on and idle.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Task Scheduler\\Maintenance', name: 'WakeUp', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'net.smb',
+    category: 'network',
+    title: 'Faster file sharing with a NAS or another PC',
+    description: 'Removes the throttle Windows puts on file sharing over slower links and keeps large packets on. Helps when you load games, mods or recordings from a NAS or a second PC.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters', name: 'DisableBandwidthThrottling', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters', name: 'DisableLargeMtu', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'services.wer',
+    category: 'services',
+    title: 'Turn off the error reporting service',
+    description: 'Disables the service that collects a report and memory snapshot each time a program crashes, which can hold the disk busy for a while after a game crash.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Crash reports are no longer saved, so a crashing game or app is harder to diagnose, for you and for its developer.',
+    services: [{ name: 'WerSvc', start: 4, def: 3 }]
+  },
+  {
+    id: 'privacy.appdiag',
+    category: 'privacy',
+    title: 'Stop apps reading other apps’ diagnostics',
+    description: 'Stops Store apps from reading diagnostic information about the other apps you run, such as their names and how much they use.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\AppPrivacy`, name: 'LetAppsGetDiagnosticInfo', kind: 'DWord', value: 2 }]
+  },
+  {
+    id: 'privacy.msgsync',
+    category: 'privacy',
+    title: 'Stop text message sync',
+    description: 'Stops Windows from copying text messages from a linked phone to Microsoft’s servers and back to this PC.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Text messages from your phone no longer appear in Phone Link on this PC.',
+    reg: [{ path: `${POL}\\Messaging`, name: 'AllowMessageSync', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.onlinetips',
+    category: 'privacy',
+    title: 'Stop Settings fetching online tips',
+    description: 'Stops the Settings app from contacting Microsoft for tips, videos and suggestions each time you open a page.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', name: 'AllowOnlineTips', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.thirdparty',
+    category: 'privacy',
+    title: 'No third-party suggestions in Windows',
+    description: 'Stops Windows from showing suggestions and promotions from other companies in Start, on the lock screen and in notifications.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Policies\\Microsoft\\Windows\\CloudContent', name: 'DisableThirdPartySuggestions', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.lockblur',
+    category: 'visuals',
+    title: 'Sign-in screen without the blur',
+    description: 'Shows the sign-in screen without the blurred background effect, so it appears a little sooner on wake and uses no graphics memory for the effect.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\System`, name: 'DisableAcrylicBackgroundOnLogon', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'updates.pin',
+    category: 'updates',
+    title: 'Stay on this version of Windows',
+    description:
+      'Tells Windows Update to keep this PC on the Windows version it runs now, so a big feature upgrade never installs itself and changes drivers or settings mid-season. Monthly security updates keep coming.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'When Microsoft stops supporting this version, usually after about two years, security updates end until you turn this off and upgrade.',
+    applicable: String.raw`return ([bool](Read-Reg '${CV}' 'DisplayVersion').exists)`,
+    script: {
+      check: String.raw`
+        $cur = [string](Read-Reg '${CV}' 'DisplayVersion').value
+        $on = Read-Reg '${WU_POL}' 'TargetReleaseVersion'
+        $ver = Read-Reg '${WU_POL}' 'TargetReleaseVersionInfo'
+        return ($on.exists -and [int]$on.value -eq 1 -and $ver.exists -and [string]$ver.value -eq $cur)`,
+      apply: String.raw`
+        $names = @('TargetReleaseVersion', 'TargetReleaseVersionInfo', 'ProductVersion')
+        $saved = @()
+        foreach ($n in $names) { $r = Read-Reg '${WU_POL}' $n; $saved += @{ name = $n; had = [bool]$r.exists; kind = "$($r.kind)"; value = $(if ($r.exists) { [string]$r.value } else { '' }) } }
+        $cur = [string](Read-Reg '${CV}' 'DisplayVersion').value
+        if (-not $cur) { throw 'Could not read which version of Windows this is' }
+        $build = [int](Read-Reg '${CV}' 'CurrentBuildNumber').value
+        Write-Reg '${WU_POL}' 'ProductVersion' 'String' $(if ($build -ge 22000) { 'Windows 11' } else { 'Windows 10' })
+        Write-Reg '${WU_POL}' 'TargetReleaseVersionInfo' 'String' $cur
+        Write-Reg '${WU_POL}' 'TargetReleaseVersion' 'DWord' 1
+        return @{ items = $saved; version = $cur }`,
+      revert: String.raw`
+        $names = @('TargetReleaseVersion', 'TargetReleaseVersionInfo', 'ProductVersion')
+        foreach ($n in $names) { Remove-Reg '${WU_POL}' $n }
+        # A different version the user (or their organization) had pinned before is put back.
+        if ($null -ne $State -and $State.items) {
+          $old = @($State.items | Where-Object { $_.name -eq 'TargetReleaseVersionInfo' -and $_.had })
+          if ($old.Count -gt 0 -and [string]$old[0].value -ne [string]$State.version) {
+            foreach ($i in @($State.items)) { if ($i.had) { Write-Reg '${WU_POL}' ([string]$i.name) $(if ("$($i.kind)" -eq 'DWord') { 'DWord' } else { 'String' }) $(if ("$($i.kind)" -eq 'DWord') { [int]$i.value } else { [string]$i.value }) } }
+          }
+        }`
     }
   },
 

@@ -51,6 +51,7 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
         <div className="tweak-title">
           <span>{t.title}</span>
           <Impact level={t.impact} />
+          {t.isNew && !unsupported && <span className="tag accent">New in this update</span>}
           {t.risk === 'dangerous' && <span className="tag danger">Dangerous</span>}
           {t.risk === 'advanced' && <span className="tag warn">Advanced</span>}
           {t.risk === 'moderate' && <span className="tag">Situational</span>}
