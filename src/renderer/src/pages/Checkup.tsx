@@ -53,7 +53,7 @@ export function Checkup(): React.JSX.Element {
         await run()
       } else if (f.kind === 'tweaks') {
         const list = tweaks.filter((t) => f.ids.includes(t.id))
-        const risky = list.filter((t) => t.warning || t.risk === 'advanced')
+        const risky = list.filter((t) => t.risk !== 'dangerous' && (t.warning || t.risk === 'advanced'))
         if (risky.length && !(await confirm({ title: 'Turn these on?', body: risky.map((r) => <p key={r.id}>{r.warning ?? `${r.title} is an advanced change.`}</p>), confirm: 'Turn them on' }))) return
         const res = await setTweaks(f.ids, true)
         if (res.every((r) => r.ok)) await run()

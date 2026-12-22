@@ -148,8 +148,45 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
   }, [refreshGm, pushStats])
 
   const checkAdvice = useCallback(
-    async (ids: string[]): Promise<string[] | null> => {
-      const bad = tweaks.filter((t) => ids.includes(t.id) && t.advice.level === 'avoid' && t.state !== 'applied' && t.state !== 'unsupported')
+    async (requested: string[]): Promise<string[] | null> => {
+      let ids = requested
+      const pending = (t: TweakView): boolean => ids.includes(t.id) && t.state !== 'applied' && t.state !== 'unsupported'
+      // Dangerous changes always stop here first, whatever screen or preset asked for them.
+      const dangerous = tweaks.filter((t) => pending(t) && t.risk === 'dangerous')
+      if (dangerous.length) {
+        const only = ids.length === dangerous.length
+        const answer = await ask({
+          title: dangerous.length === 1 ? 'This change is dangerous' : `${dangerous.length} of these changes are dangerous`,
+          body: (
+            <>
+              {dangerous.map((t) => (
+                <div key={t.id} className="advice-item danger">
+                  <div className="advice-title">{t.title}</div>
+                  <p>{t.warning}</p>
+                  {t.advice.level === 'avoid' && t.advice.reason && <p className="muted">{t.advice.reason}</p>}
+                  {t.reboot && <p className="muted">It takes effect, and stops having effect, only after a restart.</p>}
+                </div>
+              ))}
+              <p className="muted">
+                {only
+                  ? 'Tachyon saves the current setting first, so you can turn this off again here.'
+                  : `You are turning on ${ids.length} changes. Leave ${dangerous.length === 1 ? 'this one' : 'these'} out and turn on the other ${ids.length - dangerous.length}, or turn on everything.`}
+              </p>
+            </>
+          ),
+          confirm: dangerous.length === 1 ? 'Turn it on anyway' : 'Turn them on anyway',
+          danger: true,
+          alt: only ? undefined : dangerous.length === 1 ? 'Leave it out' : 'Leave them out'
+        })
+        if (answer === 'cancel') return null
+        if (answer === 'alt') {
+          const skip = new Set(dangerous.map((t) => t.id))
+          ids = ids.filter((id) => !skip.has(id))
+          if (!ids.length) return ids
+        }
+      }
+      // The danger pop-up already carried the advice for those, so they are not asked about twice.
+      const bad = tweaks.filter((t) => pending(t) && t.advice.level === 'avoid' && t.risk !== 'dangerous')
       if (!bad.length) return ids
       const one = ids.length === 1
       const answer = await ask({

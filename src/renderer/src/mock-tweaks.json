@@ -1,736 +1,1243 @@
 [
- {
-  "id": "power.plan",
-  "category": "power",
-  "title": "Tachyon performance power plan",
-  "description": "Creates and activates a plan built on Ultimate Performance: CPU never drops below full clocks, every core stays unparked, and PCIe, USB and disk power saving are off. Your previous plan is restored when you turn this off.",
-  "impact": 3,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "power.throttling",
-  "category": "power",
-  "title": "Turn off power throttling",
-  "description": "Stops Windows from moving background and minimized apps onto efficiency mode. Keeps game launchers, voice chat and capture software at full speed.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "power.parking",
-  "category": "power",
-  "title": "Keep all CPU cores unparked",
-  "description": "Sets the minimum unparked cores on your current plan to 100%, so a sudden load spike never waits for a sleeping core to wake. Already included in the Tachyon plan.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "power.usb",
-  "category": "power",
-  "title": "Turn off USB selective suspend",
-  "description": "Stops Windows from putting USB ports to sleep on your current plan. Prevents mice, headsets and controllers from dropping out or waking up slowly.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "power.aspm",
-  "category": "power",
-  "title": "Turn off PCIe link power saving",
-  "description": "Disables Link State Power Management on your current plan so the GPU and NVMe drives never pay the wake-up penalty of a low-power PCIe link.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "power.faststartup",
-  "category": "power",
-  "title": "Turn off Fast Startup",
-  "description": "Makes Shut down a real shutdown. Fast Startup hibernates the kernel, which carries stale driver state and uptime over to the next boot.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "power.hibernate",
-  "category": "power",
-  "title": "Turn off hibernation",
-  "description": "Deletes hiberfil.sys, which frees disk space equal to a large share of your RAM. Leave this off on laptops that rely on hibernating when the battery runs low.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "latency.priosep",
-  "category": "latency",
-  "title": "Favor the foreground app in the scheduler",
-  "description": "Sets Win32PrioritySeparation to 0x26: short, variable quanta with a 3x boost for the window you are using. The game gets CPU time first.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "latency.sysresp",
-  "category": "latency",
-  "title": "Reserve less CPU for background multimedia",
-  "description": "Lowers SystemResponsiveness from 20% to 10%, the minimum Windows honors, so the multimedia scheduler leaves more CPU for games.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "latency.mmcss",
-  "category": "latency",
-  "title": "Give games top multimedia priority",
-  "description": "Raises the MMCSS \"Games\" task to high scheduling category, CPU priority 6 and high I/O priority, which games that register with MMCSS get automatically.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "latency.gamemode",
-  "category": "latency",
-  "title": "Turn on Windows Game Mode",
-  "description": "Makes sure the built-in Game Mode is on. It pauses Windows Update installs and driver installs while a game runs. Works alongside Tachyon Game Mode.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "latency.timerglobal",
-  "category": "latency",
-  "title": "Let games set a global timer resolution",
-  "description": "Since Windows 10 2004 a timer request only affects the app that made it. This restores the old global behavior so 0.5 ms requests (from Tachyon or the game) reach everything.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "latency.dyntick",
-  "category": "latency",
-  "title": "Turn off dynamic tick",
-  "description": "Keeps the system timer ticking at a steady rate instead of pausing it when idle. Reduces timer jitter on some boards at the cost of slightly higher idle power.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": true,
-  "warning": "Changes the boot configuration. If BitLocker is on, Tachyon refuses until you suspend it, otherwise Windows would ask for your recovery key."
- },
- {
-  "id": "latency.hpet",
-  "category": "latency",
-  "title": "Stop forcing the HPET platform clock",
-  "description": "Removes the \"useplatformclock\" boot flag if a tool or guide set it. Forcing HPET makes every timer read slower; modern Windows picks a better clock on its own.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "latency.hvci",
-  "category": "latency",
-  "title": "Turn off Memory Integrity",
-  "description": "Memory Integrity (HVCI) runs kernel code checks inside a virtual machine, which Microsoft notes can cost performance in games. Turning it off removes that overhead after a restart. Windows Security will show a warning while it is off.",
-  "impact": 2,
-  "risk": "advanced",
-  "reboot": true,
-  "warning": "Memory Integrity blocks malicious and vulnerable drivers from taking over the Windows kernel. Turning it off lowers that protection. Some anti-cheat systems and work or school PCs require it; if a game refuses to start, turn this off again. If your organization enforces it, this change has no effect."
- },
- {
-  "id": "latency.fth",
-  "category": "latency",
-  "title": "Turn off the Fault Tolerant Heap",
-  "description": "After an app crashes a few times, Windows quietly moves it to a slower, padded memory mode and keeps it there. Games that crashed once during a bad patch stay slow for good. This turns the feature off so every game uses the fast path.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "graphics.hags",
-  "category": "graphics",
-  "title": "Hardware-accelerated GPU scheduling",
-  "description": "Lets the GPU manage its own memory and work queue, which trims a little CPU overhead and latency. Required for DLSS Frame Generation.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "graphics.windowed",
-  "category": "graphics",
-  "title": "Optimizations for windowed games",
-  "description": "Upgrades older DirectX 10/11 games in borderless windows to the flip presentation model, which gives them fullscreen-level latency and allows VRR.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "graphics.gamedvr",
-  "category": "graphics",
-  "title": "Turn off background recording",
-  "description": "Disables Game DVR, which silently keeps encoding the last minutes of gameplay. Frees GPU encoder time and VRAM. Use OBS or your GPU app for clips instead.",
-  "impact": 3,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "graphics.gamebar",
-  "category": "graphics",
-  "title": "Stop the Xbox Game Bar overlay",
-  "description": "Stops Win+G and controller Xbox button from opening Game Bar, and hides its startup tips. Removes an overlay hook from every game.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "graphics.fso",
-  "category": "graphics",
-  "title": "Turn off fullscreen optimizations everywhere",
-  "description": "Gives exclusive-fullscreen games real exclusive fullscreen instead of a borderless window in disguise. Helps some older titles; per-game control is on the Games page.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "graphics.msi",
-  "category": "graphics",
-  "title": "Message-signaled interrupts for the GPU",
-  "description": "Switches your graphics card from shared line-based interrupts to MSI, which cuts interrupt latency and DPC spikes. Most new drivers already do this; Tachyon makes sure.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": true
- },
- {
-  "id": "graphics.ulps",
-  "category": "graphics",
-  "title": "Turn off AMD ULPS",
-  "description": "Disables Ultra Low Power State on AMD Radeon cards, which can cause clock drops, flicker and slow wake-ups on secondary monitors and multi-GPU systems.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "graphics.nvidia",
-  "category": "graphics",
-  "title": "NVIDIA global profile for performance",
-  "description": "Edits the NVIDIA driver global profile: prefer maximum performance, Low Latency Mode on, threaded optimization on, texture filtering set to high performance. Original values are restored when you turn it off.",
-  "impact": 3,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "graphics.nvtelemetry",
-  "category": "graphics",
-  "title": "Turn off NVIDIA telemetry",
-  "description": "Opts out of NVIDIA driver data collection and disables the telemetry container on drivers that still ship it.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "graphics.mpo",
-  "category": "graphics",
-  "title": "Turn off multiplane overlays",
-  "description": "Multiplane overlays let Windows hand windowed games and video straight to the display. On some NVIDIA and AMD drivers they cause flicker, black flashes and stutter in borderless games and browsers. Turn this on only if you see those; otherwise overlays are the faster path.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": true
- },
- {
-  "id": "input.mouseaccel",
-  "category": "input",
-  "title": "Turn off mouse acceleration",
-  "description": "Disables \"Enhance pointer precision\" so the cursor moves the same distance for the same hand movement, whatever the speed. Essential for consistent aim.",
-  "impact": 3,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "input.keyboard",
-  "category": "input",
-  "title": "Fastest key repeat",
-  "description": "Sets the shortest repeat delay and the fastest repeat rate, so held keys respond sooner in menus, chat and builders.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "input.stickykeys",
-  "category": "input",
-  "title": "Stop Sticky Keys pop-ups",
-  "description": "Turns off the shortcuts that open Sticky, Filter and Toggle Keys when you tap Shift five times or hold it, which alt-tabs you out mid-match.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "input.usbpower",
-  "category": "input",
-  "title": "Keep controllers and USB devices awake",
-  "description": "Clears \"Allow the computer to turn off this device to save power\" on USB hubs, input devices and Bluetooth radios. Stops controllers, wireless dongles and headsets from dropping out or taking a moment to wake after you stop touching them.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "input.swiftpair",
-  "category": "input",
-  "title": "Stop Bluetooth pairing scans",
-  "description": "Turns off Swift Pair, which keeps the Bluetooth radio scanning for nearby devices to offer pairing pop-ups. Leaves more radio time for a Bluetooth controller or headset, and no pop-ups mid-match. Pairing from Settings still works.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.nagle",
-  "category": "network",
-  "title": "Turn off Nagle's algorithm",
-  "description": "Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to the connection you are using.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.throttle",
-  "category": "network",
-  "title": "Turn off network throttling",
-  "description": "Removes the cap Windows puts on non-multimedia network traffic while audio or video plays, so game packets are never held back by a music stream.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.tcp",
-  "category": "network",
-  "title": "Tune the TCP stack",
-  "description": "Sets receive-window auto-tuning to Normal, turns on Receive Side Scaling so packet work spreads across cores, and turns off window-scaling heuristics.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.nicpower",
-  "category": "network",
-  "title": "Turn off network adapter power saving",
-  "description": "Disables Energy-Efficient Ethernet, Green Ethernet, driver power saving and \"allow the computer to turn off this device\" on the adapter you are connected through. Prevents link micro-sleeps that show up as ping spikes.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "net.niclatency",
-  "category": "network",
-  "title": "Low-latency Ethernet settings",
-  "description": "Turns off interrupt moderation, flow control and large send offload on your wired adapter, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping. Only offered while you are on a cable.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": true
- },
- {
-  "id": "net.wifi",
-  "category": "network",
-  "title": "Low-latency Wi-Fi settings",
-  "description": "Sets the Wi-Fi driver to roam as little as possible, prefer 5 GHz, and stop power saving, packet coalescing and MIMO power save. Background roaming scans are the usual cause of a ping spike every minute or so on Wi-Fi. Wi-Fi reconnects once, for a few seconds, when this changes. Only offered while you are on Wi-Fi.",
-  "impact": 3,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.wifipower",
-  "category": "network",
-  "title": "Wi-Fi at maximum performance",
-  "description": "Sets \"Wireless Adapter Settings\" on your current power plan to Maximum Performance, so Windows never asks the Wi-Fi card to doze between packets. Only offered while you are on Wi-Fi.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.dns",
-  "category": "network",
-  "title": "Use Cloudflare DNS",
-  "description": "Points the connection you are using at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.qos",
-  "category": "network",
-  "title": "Release reserved QoS bandwidth",
-  "description": "Sets the QoS Packet Scheduler bandwidth limit to 0%, so no share of your connection is held back for prioritized system traffic.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "net.do",
-  "category": "network",
-  "title": "Stop peer-to-peer update sharing",
-  "description": "Delivery Optimization uploads Windows updates to other PCs on the internet using your bandwidth. This keeps downloads, but only from Microsoft.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "memory.pagingexec",
-  "category": "memory",
-  "title": "Keep the kernel in RAM",
-  "description": "Stops Windows from paging kernel-mode drivers and system code to disk, avoiding hitches when they are needed again. Best with 16 GB of RAM or more.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "memory.compression",
-  "category": "memory",
-  "title": "Turn off memory compression",
-  "description": "Stops Windows from compressing idle memory pages, which costs CPU time. Only worth it with 32 GB of RAM or more; with less RAM, compression helps.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": true
- },
- {
-  "id": "memory.lastaccess",
-  "category": "memory",
-  "title": "Stop last-access timestamps",
-  "description": "Stops NTFS from writing a timestamp every time a file is read. Fewer disk writes while games stream assets.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "memory.8dot3",
-  "category": "memory",
-  "title": "Stop creating 8.3 short file names",
-  "description": "Stops NTFS from generating legacy DOS-style names for every new file, which speeds up folders with many files such as shader caches.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "services.sysmain",
-  "category": "services",
-  "title": "Turn off SysMain (Superfetch)",
-  "description": "SysMain preloads apps into RAM and can cause disk and CPU bursts mid-game. On an SSD the speed-up it gives is small. Keep it if Windows is on a hard drive.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "services.search",
-  "category": "services",
-  "title": "Turn off search indexing",
-  "description": "Stops the Windows Search indexer from crawling your files in the background. Start menu file search becomes slower; app search still works.",
-  "impact": 2,
-  "risk": "advanced",
-  "reboot": false
- },
- {
-  "id": "services.spooler",
-  "category": "services",
-  "title": "Turn off the print spooler",
-  "description": "Only if you never print. Frees a background service and closes a long history of spooler security holes.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "services.unused",
-  "category": "services",
-  "title": "Turn off rarely used services",
-  "description": "Disables Fax, Downloaded Maps Manager and Retail Demo, which almost no gaming PC uses.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "services.xbox",
-  "category": "services",
-  "title": "Turn off Xbox services",
-  "description": "Disables Xbox Live sign-in, cloud saves and networking services. They start in the background on every PC, including ones that never use Xbox or Game Pass. Steam, Epic and other launchers are not affected.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false,
-  "warning": "Game Pass and Microsoft Store games, and games that sign in with an Xbox account such as Minecraft and Forza, stop signing in while this is on."
- },
- {
-  "id": "privacy.telemetry",
-  "category": "privacy",
-  "title": "Minimize Windows telemetry",
-  "description": "Sets diagnostic data to the lowest level your edition allows and disables the Connected User Experiences service that uploads it in the background.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.adid",
-  "category": "privacy",
-  "title": "Turn off the advertising ID",
-  "description": "Stops apps from using a per-user ID to personalize ads across apps.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.activity",
-  "category": "privacy",
-  "title": "Turn off activity history",
-  "description": "Stops Windows from recording which apps and files you open and uploading the timeline.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.bing",
-  "category": "privacy",
-  "title": "Keep Start search local",
-  "description": "Removes Bing web results from Start menu search, which makes search faster and keeps what you type on your PC.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.tips",
-  "category": "privacy",
-  "title": "Turn off tips, suggestions and silent app installs",
-  "description": "Stops Start, Settings and the lock screen from showing promotions, and stops Windows from installing suggested apps on its own.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.bgapps",
-  "category": "privacy",
-  "title": "Stop Store apps running in the background",
-  "description": "Blocks Microsoft Store apps from running when you are not using them. Desktop apps are not affected. Store apps such as Phone Link stop sending notifications.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "privacy.copilot",
-  "category": "privacy",
-  "title": "Turn off Copilot in Windows",
-  "description": "Applies the Windows policy that turns off the built-in Copilot sidebar and its taskbar button.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.recall",
-  "category": "privacy",
-  "title": "Turn off Recall snapshots",
-  "description": "Stops Windows Recall from taking and analyzing screenshots of your activity on Copilot+ PCs.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.widgets",
-  "category": "privacy",
-  "title": "Turn off Widgets",
-  "description": "Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time. Newer Windows 11 builds protect this setting from apps; there, turn Widgets off in Settings, Personalization, Taskbar.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.edge",
-  "category": "privacy",
-  "title": "Stop Edge running in the background",
-  "description": "Turns off Startup Boost and background mode, so Microsoft Edge uses no RAM or CPU when its window is closed.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.wer",
-  "category": "privacy",
-  "title": "Turn off error reporting uploads",
-  "description": "Stops Windows Error Reporting from collecting crash dumps and sending them to Microsoft after an app crashes.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.feedback",
-  "category": "privacy",
-  "title": "Stop feedback requests",
-  "description": "Stops Windows from asking you to rate it and send feedback.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.typing",
-  "category": "privacy",
-  "title": "Stop sending typing, inking and speech data",
-  "description": "Stops Windows from collecting what you type and write to build a personal dictionary, and from sending your voice to Microsoft for online speech recognition. Typing and dictation on this PC keep working.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.lockscreen",
-  "category": "privacy",
-  "title": "Lock screen without tips and promotions",
-  "description": "Stops the lock screen from showing \"fun facts\", tips and Microsoft promotions over your picture. Your lock screen picture and widgets stay as they are.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "privacy.location",
-  "category": "privacy",
-  "title": "Turn off location",
-  "description": "Turns off the Windows location service for every app, and the background checks that go with it. Weather, Maps and time zone settings ask you for a place instead of finding it.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "visuals.effects",
-  "category": "visuals",
-  "title": "Visual effects for performance",
-  "description": "Turns off window animations, fades, shadows and Aero Peek, but keeps font smoothing and thumbnails. Windows feel snappier. Takes effect after you sign out.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "visuals.transparency",
-  "category": "visuals",
-  "title": "Turn off transparency",
-  "description": "Removes the blur behind the taskbar, Start and windows, which saves a little GPU time on every frame the desktop composes.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "visuals.menudelay",
-  "category": "visuals",
-  "title": "Instant menus",
-  "description": "Removes the 400 ms delay before submenus open.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "visuals.startupdelay",
-  "category": "visuals",
-  "title": "Start apps without the sign-in delay",
-  "description": "Windows deliberately waits before launching startup apps. This removes the wait so your desktop is ready sooner.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "visuals.shutdown",
-  "category": "visuals",
-  "title": "Faster shutdown and hung-app timeouts",
-  "description": "Gives frozen apps and services 2 seconds instead of up to 20 before Windows moves on at shutdown or offers to close them.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "visuals.contextmenu",
-  "category": "visuals",
-  "title": "Full right-click menu",
-  "description": "Brings back the complete right-click menu in File Explorer and on the desktop, so you do not have to click \"Show more options\" first. Takes effect after you sign out or restart.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": true
- },
- {
-  "id": "visuals.endtask",
-  "category": "visuals",
-  "title": "End task from the taskbar",
-  "description": "Adds \"End task\" to the right-click menu of every taskbar button, so you can kill a frozen game without opening Task Manager.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "updates.drivers",
-  "category": "updates",
-  "title": "Stop Windows Update replacing drivers",
-  "description": "Windows Update often swaps your GPU driver for an older one. This keeps the drivers you installed yourself. Security updates are unaffected.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "updates.reboot",
-  "category": "updates",
-  "title": "No automatic restarts while signed in",
-  "description": "Windows Update waits for you to restart instead of rebooting the PC overnight with your game or downloads open.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "updates.store",
-  "category": "updates",
-  "title": "Stop Store apps auto-updating",
-  "description": "Prevents the Microsoft Store from downloading app updates in the background. Update from the Store library when it suits you.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "updates.defer",
-  "category": "updates",
-  "title": "Delay feature updates by a year",
-  "description": "Big Windows feature upgrades wait 365 days, after their early bugs and performance regressions are fixed. Security updates still install, four days after release so a bad patch is caught before it reaches you.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- },
- {
-  "id": "debloat.appraiser",
-  "category": "debloat",
-  "title": "Stop compatibility and telemetry scans",
-  "description": "Disables the scheduled tasks behind CompatTelRunner.exe and the Customer Experience program, which wake up to scan every installed program and can hold a core and the disk busy for minutes. Also stops disk diagnostics, feedback and map-update tasks.",
-  "impact": 2,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "debloat.oem",
-  "category": "debloat",
-  "title": "Block manufacturer bloatware auto-installs",
-  "description": "Stops Windows from running the installer some motherboard and laptop makers hide in the firmware (the WPBT table that brings back vendor control panels after every reinstall), and from downloading manufacturer apps for devices you plug in. Drivers still install.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": true,
-  "warning": "Some anti-theft services, such as Absolute (Computrace), use the same firmware mechanism and stop reinstalling themselves. Leave this off if your work or school manages this PC."
- },
- {
-  "id": "debloat.consumer",
-  "category": "debloat",
-  "title": "Stop Windows installing promoted apps",
-  "description": "Turns off \"Microsoft consumer experiences\", the feature that installs games and third-party apps from the Store on its own, along with preinstalled OEM suggestions. Apps you removed in Debloat stay removed.",
-  "impact": 1,
-  "risk": "safe",
-  "reboot": false
- },
- {
-  "id": "debloat.onedrive",
-  "category": "debloat",
-  "title": "Turn off OneDrive",
-  "description": "Applies the Windows policy that stops OneDrive from starting and syncing, so it no longer uploads, indexes and holds memory in the background. OneDrive stays installed; turning this off lets it start again. Takes effect when you next sign in.",
-  "impact": 2,
-  "risk": "moderate",
-  "reboot": true,
-  "warning": "Files that only live in OneDrive (shown with a cloud icon) cannot be opened from File Explorer while this is on. Make them \"Always keep on this device\" first, or use onedrive.com."
- },
- {
-  "id": "debloat.reserved",
-  "category": "debloat",
-  "title": "Release reserved storage",
-  "description": "Windows keeps about 7 GB of your system drive set aside for updates. This gives it back. Updates still install, but on a nearly full drive Windows may ask for space first.",
-  "impact": 1,
-  "risk": "moderate",
-  "reboot": false
- }
+  {
+    "id": "power.plan",
+    "category": "power",
+    "title": "Tachyon performance power plan",
+    "description": "Creates and activates a plan built on Ultimate Performance: CPU never drops below full clocks, every core stays unparked, and PCIe, USB and disk power saving are off. Your previous plan is restored when you turn this off.",
+    "impact": 3,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.throttling",
+    "category": "power",
+    "title": "Turn off power throttling",
+    "description": "Stops Windows from moving background and minimized apps onto efficiency mode. Keeps game launchers, voice chat and capture software at full speed.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "power.parking",
+    "category": "power",
+    "title": "Keep all CPU cores unparked",
+    "description": "Sets the minimum unparked cores on your current plan to 100%, so a sudden load spike never waits for a sleeping core to wake. Already included in the Tachyon plan.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.usb",
+    "category": "power",
+    "title": "Turn off USB selective suspend",
+    "description": "Stops Windows from putting USB ports to sleep on your current plan. Prevents mice, headsets and controllers from dropping out or waking up slowly.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.aspm",
+    "category": "power",
+    "title": "Turn off PCIe link power saving",
+    "description": "Disables Link State Power Management on your current plan so the GPU and NVMe drives never pay the wake-up penalty of a low-power PCIe link.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.faststartup",
+    "category": "power",
+    "title": "Turn off Fast Startup",
+    "description": "Makes Shut down a real shutdown. Fast Startup hibernates the kernel, which carries stale driver state and uptime over to the next boot.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "power.hibernate",
+    "category": "power",
+    "title": "Turn off hibernation",
+    "description": "Deletes hiberfil.sys, which frees disk space equal to a large share of your RAM. Leave this off on laptops that rely on hibernating when the battery runs low.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "latency.priosep",
+    "category": "latency",
+    "title": "Favor the foreground app in the scheduler",
+    "description": "Sets Win32PrioritySeparation to 0x26: short, variable quanta with a 3x boost for the window you are using. The game gets CPU time first.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.sysresp",
+    "category": "latency",
+    "title": "Reserve less CPU for background multimedia",
+    "description": "Lowers SystemResponsiveness from 20% to 10%, the minimum Windows honors, so the multimedia scheduler leaves more CPU for games.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.mmcss",
+    "category": "latency",
+    "title": "Give games top multimedia priority",
+    "description": "Raises the MMCSS \"Games\" task to high scheduling category, CPU priority 6 and high I/O priority, which games that register with MMCSS get automatically.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.gamemode",
+    "category": "latency",
+    "title": "Turn on Windows Game Mode",
+    "description": "Makes sure the built-in Game Mode is on. It pauses Windows Update installs and driver installs while a game runs. Works alongside Tachyon Game Mode.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.timerglobal",
+    "category": "latency",
+    "title": "Let games set a global timer resolution",
+    "description": "Since Windows 10 2004 a timer request only affects the app that made it. This restores the old global behavior so 0.5 ms requests (from Tachyon or the game) reach everything.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "latency.dyntick",
+    "category": "latency",
+    "title": "Turn off dynamic tick",
+    "description": "Keeps the system timer ticking at a steady rate instead of pausing it when idle. Reduces timer jitter on some boards at the cost of slightly higher idle power.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Changes the boot configuration. If BitLocker is on, Tachyon refuses until you suspend it, otherwise Windows would ask for your recovery key."
+  },
+  {
+    "id": "latency.hpet",
+    "category": "latency",
+    "title": "Stop forcing the HPET platform clock",
+    "description": "Removes the \"useplatformclock\" boot flag if a tool or guide set it. Forcing HPET makes every timer read slower; modern Windows picks a better clock on its own.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "latency.hvci",
+    "category": "latency",
+    "title": "Turn off Memory Integrity",
+    "description": "Memory Integrity (HVCI) runs kernel code checks inside a virtual machine, which Microsoft notes can cost performance in games. Turning it off removes that overhead after a restart. Windows Security will show a warning while it is off.",
+    "impact": 2,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "Memory Integrity blocks malicious and vulnerable drivers from taking over the Windows kernel. Turning it off lowers that protection. Some anti-cheat systems and work or school PCs require it; if a game refuses to start, turn this off again. If your organization enforces it, this change has no effect."
+  },
+  {
+    "id": "latency.fth",
+    "category": "latency",
+    "title": "Turn off the Fault Tolerant Heap",
+    "description": "After an app crashes a few times, Windows quietly moves it to a slower, padded memory mode and keeps it there. Games that crashed once during a bad patch stay slow for good. This turns the feature off so every game uses the fast path.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "graphics.hags",
+    "category": "graphics",
+    "title": "Hardware-accelerated GPU scheduling",
+    "description": "Lets the GPU manage its own memory and work queue, which trims a little CPU overhead and latency. Required for DLSS Frame Generation.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "graphics.windowed",
+    "category": "graphics",
+    "title": "Optimizations for windowed games",
+    "description": "Upgrades older DirectX 10/11 games in borderless windows to the flip presentation model, which gives them fullscreen-level latency and allows VRR.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "graphics.gamedvr",
+    "category": "graphics",
+    "title": "Turn off background recording",
+    "description": "Disables Game DVR, which silently keeps encoding the last minutes of gameplay. Frees GPU encoder time and VRAM. Use OBS or your GPU app for clips instead.",
+    "impact": 3,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "graphics.gamebar",
+    "category": "graphics",
+    "title": "Stop the Xbox Game Bar overlay",
+    "description": "Stops Win+G and controller Xbox button from opening Game Bar, and hides its startup tips. Removes an overlay hook from every game.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "graphics.fso",
+    "category": "graphics",
+    "title": "Turn off fullscreen optimizations everywhere",
+    "description": "Gives exclusive-fullscreen games real exclusive fullscreen instead of a borderless window in disguise. Helps some older titles; per-game control is on the Games page.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "graphics.msi",
+    "category": "graphics",
+    "title": "Message-signaled interrupts for the GPU",
+    "description": "Switches your graphics card from shared line-based interrupts to MSI, which cuts interrupt latency and DPC spikes. Most new drivers already do this; Tachyon makes sure.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "graphics.ulps",
+    "category": "graphics",
+    "title": "Turn off AMD ULPS",
+    "description": "Disables Ultra Low Power State on AMD Radeon cards, which can cause clock drops, flicker and slow wake-ups on secondary monitors and multi-GPU systems.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "graphics.nvidia",
+    "category": "graphics",
+    "title": "NVIDIA global profile for performance",
+    "description": "Edits the NVIDIA driver global profile: prefer maximum performance, Low Latency Mode on, threaded optimization on, texture filtering set to high performance. Original values are restored when you turn it off.",
+    "impact": 3,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "graphics.nvtelemetry",
+    "category": "graphics",
+    "title": "Turn off NVIDIA telemetry",
+    "description": "Opts out of NVIDIA driver data collection and disables the telemetry container on drivers that still ship it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "graphics.mpo",
+    "category": "graphics",
+    "title": "Turn off multiplane overlays",
+    "description": "Multiplane overlays let Windows hand windowed games and video straight to the display. On some NVIDIA and AMD drivers they cause flicker, black flashes and stutter in borderless games and browsers. Turn this on only if you see those; otherwise overlays are the faster path.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "input.mouseaccel",
+    "category": "input",
+    "title": "Turn off mouse acceleration",
+    "description": "Disables \"Enhance pointer precision\" so the cursor moves the same distance for the same hand movement, whatever the speed. Essential for consistent aim.",
+    "impact": 3,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.keyboard",
+    "category": "input",
+    "title": "Fastest key repeat",
+    "description": "Sets the shortest repeat delay and the fastest repeat rate, so held keys respond sooner in menus, chat and builders.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.stickykeys",
+    "category": "input",
+    "title": "Stop Sticky Keys pop-ups",
+    "description": "Turns off the shortcuts that open Sticky, Filter and Toggle Keys when you tap Shift five times or hold it, which alt-tabs you out mid-match.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.usbpower",
+    "category": "input",
+    "title": "Keep controllers and USB devices awake",
+    "description": "Clears \"Allow the computer to turn off this device to save power\" on USB hubs, input devices and Bluetooth radios. Stops controllers, wireless dongles and headsets from dropping out or taking a moment to wake after you stop touching them.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.swiftpair",
+    "category": "input",
+    "title": "Stop Bluetooth pairing scans",
+    "description": "Turns off Swift Pair, which keeps the Bluetooth radio scanning for nearby devices to offer pairing pop-ups. Leaves more radio time for a Bluetooth controller or headset, and no pop-ups mid-match. Pairing from Settings still works.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.nagle",
+    "category": "network",
+    "title": "Turn off Nagle's algorithm",
+    "description": "Sends small packets immediately and acknowledges every packet instead of batching them. Lowers latency for games that use TCP. Applied to the connection you are using.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.throttle",
+    "category": "network",
+    "title": "Turn off network throttling",
+    "description": "Removes the cap Windows puts on non-multimedia network traffic while audio or video plays, so game packets are never held back by a music stream.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.tcp",
+    "category": "network",
+    "title": "Tune the TCP stack",
+    "description": "Sets receive-window auto-tuning to Normal, turns on Receive Side Scaling so packet work spreads across cores, and turns off window-scaling heuristics.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.nicpower",
+    "category": "network",
+    "title": "Turn off network adapter power saving",
+    "description": "Disables Energy-Efficient Ethernet, Green Ethernet, driver power saving and \"allow the computer to turn off this device\" on the adapter you are connected through. Prevents link micro-sleeps that show up as ping spikes.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "net.niclatency",
+    "category": "network",
+    "title": "Low-latency Ethernet settings",
+    "description": "Turns off interrupt moderation, flow control and large send offload on your wired adapter, so each packet is handed to Windows the moment it arrives instead of being batched. Trades a little CPU time for steadier ping. Only offered while you are on a cable.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "net.wifi",
+    "category": "network",
+    "title": "Low-latency Wi-Fi settings",
+    "description": "Sets the Wi-Fi driver to roam as little as possible, prefer 5 GHz, and stop power saving, packet coalescing and MIMO power save. Background roaming scans are the usual cause of a ping spike every minute or so on Wi-Fi. Wi-Fi reconnects once, for a few seconds, when this changes. Only offered while you are on Wi-Fi.",
+    "impact": 3,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.wifipower",
+    "category": "network",
+    "title": "Wi-Fi at maximum performance",
+    "description": "Sets \"Wireless Adapter Settings\" on your current power plan to Maximum Performance, so Windows never asks the Wi-Fi card to doze between packets. Only offered while you are on Wi-Fi.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.dns",
+    "category": "network",
+    "title": "Use Cloudflare DNS",
+    "description": "Points the connection you are using at 1.1.1.1 / 1.0.0.1 (and the IPv6 equivalents), usually the fastest public resolver. Turning this off restores your previous DNS, including automatic DHCP.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.qos",
+    "category": "network",
+    "title": "Release reserved QoS bandwidth",
+    "description": "Sets the QoS Packet Scheduler bandwidth limit to 0%, so no share of your connection is held back for prioritized system traffic.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.do",
+    "category": "network",
+    "title": "Stop peer-to-peer update sharing",
+    "description": "Delivery Optimization uploads Windows updates to other PCs on the internet using your bandwidth. This keeps downloads, but only from Microsoft.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "memory.pagingexec",
+    "category": "memory",
+    "title": "Keep the kernel in RAM",
+    "description": "Stops Windows from paging kernel-mode drivers and system code to disk, avoiding hitches when they are needed again. Best with 16 GB of RAM or more.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "memory.compression",
+    "category": "memory",
+    "title": "Turn off memory compression",
+    "description": "Stops Windows from compressing idle memory pages, which costs CPU time. Only worth it with 32 GB of RAM or more; with less RAM, compression helps.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "memory.lastaccess",
+    "category": "memory",
+    "title": "Stop last-access timestamps",
+    "description": "Stops NTFS from writing a timestamp every time a file is read. Fewer disk writes while games stream assets.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "memory.8dot3",
+    "category": "memory",
+    "title": "Stop creating 8.3 short file names",
+    "description": "Stops NTFS from generating legacy DOS-style names for every new file, which speeds up folders with many files such as shader caches.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "services.sysmain",
+    "category": "services",
+    "title": "Turn off SysMain (Superfetch)",
+    "description": "SysMain preloads apps into RAM and can cause disk and CPU bursts mid-game. On an SSD the speed-up it gives is small. Keep it if Windows is on a hard drive.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "services.search",
+    "category": "services",
+    "title": "Turn off search indexing",
+    "description": "Stops the Windows Search indexer from crawling your files in the background. Start menu file search becomes slower; app search still works.",
+    "impact": 2,
+    "risk": "advanced",
+    "reboot": false
+  },
+  {
+    "id": "services.spooler",
+    "category": "services",
+    "title": "Turn off the print spooler",
+    "description": "Only if you never print. Frees a background service and closes a long history of spooler security holes.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "services.unused",
+    "category": "services",
+    "title": "Turn off rarely used services",
+    "description": "Disables Fax, Downloaded Maps Manager and Retail Demo, which almost no gaming PC uses.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "services.xbox",
+    "category": "services",
+    "title": "Turn off Xbox services",
+    "description": "Disables Xbox Live sign-in, cloud saves and networking services. They start in the background on every PC, including ones that never use Xbox or Game Pass. Steam, Epic and other launchers are not affected.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Games that sign in with an Xbox account, such as Minecraft, Forza and anything from Game Pass, cannot sign in or sync saves while this is on."
+  },
+  {
+    "id": "privacy.telemetry",
+    "category": "privacy",
+    "title": "Minimize Windows telemetry",
+    "description": "Sets diagnostic data to the lowest level your edition allows and disables the Connected User Experiences service that uploads it in the background.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.adid",
+    "category": "privacy",
+    "title": "Turn off the advertising ID",
+    "description": "Stops apps from using a per-user ID to personalize ads across apps.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.activity",
+    "category": "privacy",
+    "title": "Turn off activity history",
+    "description": "Stops Windows from recording which apps and files you open and uploading the timeline.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.bing",
+    "category": "privacy",
+    "title": "Keep Start search local",
+    "description": "Removes Bing web results from Start menu search, which makes search faster and keeps what you type on your PC.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.tips",
+    "category": "privacy",
+    "title": "Turn off tips, suggestions and silent app installs",
+    "description": "Stops Start, Settings and the lock screen from showing promotions, and stops Windows from installing suggested apps on its own.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.bgapps",
+    "category": "privacy",
+    "title": "Stop Store apps running in the background",
+    "description": "Blocks Microsoft Store apps from running when you are not using them. Desktop apps are not affected. Store apps such as Phone Link stop sending notifications.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "privacy.copilot",
+    "category": "privacy",
+    "title": "Turn off Copilot in Windows",
+    "description": "Applies the Windows policy that turns off the built-in Copilot sidebar and its taskbar button.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.recall",
+    "category": "privacy",
+    "title": "Turn off Recall snapshots",
+    "description": "Stops Windows Recall from taking and analyzing screenshots of your activity on Copilot+ PCs.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.widgets",
+    "category": "privacy",
+    "title": "Turn off Widgets",
+    "description": "Removes the Widgets board and its news feed, which keeps a WebView process and network traffic running all the time. Newer Windows 11 builds protect this setting from apps; there, turn Widgets off in Settings, Personalization, Taskbar.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.edge",
+    "category": "privacy",
+    "title": "Stop Edge running in the background",
+    "description": "Turns off Startup Boost and background mode, so Microsoft Edge uses no RAM or CPU when its window is closed.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.wer",
+    "category": "privacy",
+    "title": "Turn off error reporting uploads",
+    "description": "Stops Windows Error Reporting from collecting crash dumps and sending them to Microsoft after an app crashes.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.feedback",
+    "category": "privacy",
+    "title": "Stop feedback requests",
+    "description": "Stops Windows from asking you to rate it and send feedback.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.typing",
+    "category": "privacy",
+    "title": "Stop sending typing, inking and speech data",
+    "description": "Stops Windows from collecting what you type and write to build a personal dictionary, and from sending your voice to Microsoft for online speech recognition. Typing and dictation on this PC keep working.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.lockscreen",
+    "category": "privacy",
+    "title": "Lock screen without tips and promotions",
+    "description": "Stops the lock screen from showing \"fun facts\", tips and Microsoft promotions over your picture. Your lock screen picture and widgets stay as they are.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.location",
+    "category": "privacy",
+    "title": "Turn off location",
+    "description": "Turns off the Windows location service for every app, and the background checks that go with it. Weather, Maps and time zone settings ask you for a place instead of finding it.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "visuals.effects",
+    "category": "visuals",
+    "title": "Visual effects for performance",
+    "description": "Turns off window animations, fades, shadows and Aero Peek, but keeps font smoothing and thumbnails. Windows feel snappier. Takes effect after you sign out.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "visuals.transparency",
+    "category": "visuals",
+    "title": "Turn off transparency",
+    "description": "Removes the blur behind the taskbar, Start and windows, which saves a little GPU time on every frame the desktop composes.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.menudelay",
+    "category": "visuals",
+    "title": "Instant menus",
+    "description": "Removes the 400 ms delay before submenus open.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.startupdelay",
+    "category": "visuals",
+    "title": "Start apps without the sign-in delay",
+    "description": "Windows deliberately waits before launching startup apps. This removes the wait so your desktop is ready sooner.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.shutdown",
+    "category": "visuals",
+    "title": "Faster shutdown and hung-app timeouts",
+    "description": "Gives frozen apps and services 2 seconds instead of up to 20 before Windows moves on at shutdown or offers to close them.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "visuals.contextmenu",
+    "category": "visuals",
+    "title": "Full right-click menu",
+    "description": "Brings back the complete right-click menu in File Explorer and on the desktop, so you do not have to click \"Show more options\" first. Takes effect after you sign out or restart.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "visuals.endtask",
+    "category": "visuals",
+    "title": "End task from the taskbar",
+    "description": "Adds \"End task\" to the right-click menu of every taskbar button, so you can kill a frozen game without opening Task Manager.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.drivers",
+    "category": "updates",
+    "title": "Stop Windows Update replacing drivers",
+    "description": "Windows Update often swaps your GPU driver for an older one. This keeps the drivers you installed yourself. Security updates are unaffected.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.reboot",
+    "category": "updates",
+    "title": "No automatic restarts while signed in",
+    "description": "Windows Update waits for you to restart instead of rebooting the PC overnight with your game or downloads open.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.store",
+    "category": "updates",
+    "title": "Stop Store apps auto-updating",
+    "description": "Prevents the Microsoft Store from downloading app updates in the background. Update from the Store library when it suits you.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "updates.defer",
+    "category": "updates",
+    "title": "Delay feature updates by a year",
+    "description": "Big Windows feature upgrades wait 365 days, after their early bugs and performance regressions are fixed. Security updates still install, four days after release so a bad patch is caught before it reaches you.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "power.boost",
+    "category": "power",
+    "title": "Aggressive processor boost",
+    "description": "Sets processor boost mode on your current plan to Aggressive, so the CPU reaches its top turbo clocks faster when a game asks for them. Uses a little more power and runs warmer.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.epp",
+    "category": "power",
+    "title": "Favor performance over power saving",
+    "description": "Sets the processor energy preference on your current plan to full performance. Modern CPUs use this hint to decide how quickly to raise their clocks, so frame times get steadier at the cost of some idle power.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.disk",
+    "category": "power",
+    "title": "Never power down drives",
+    "description": "Stops Windows from switching idle drives off on your current plan. Prevents the short freeze when a game reads from a drive that had gone to sleep.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.maintenance",
+    "category": "latency",
+    "title": "Turn off automatic maintenance",
+    "description": "Stops the daily background maintenance run, which can start drive optimization, diagnostics and scans while you are idle in a lobby or mid-game. Windows Update and Defender real-time protection are not affected.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Scheduled drive optimization (TRIM and defragmentation) and scheduled Defender scans stop running on their own while this is on. Run them yourself now and then, for example with the TRIM Boost-Up."
+  },
+  {
+    "id": "latency.spectre",
+    "category": "latency",
+    "title": "Turn off Spectre and Meltdown mitigations",
+    "description": "Disables the Windows protections against speculative-execution attacks. They cost a few percent on older processors, mostly in disk- and system-call-heavy work. Needs a restart.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "These mitigations stop websites and programs from reading memory they should not see, including passwords held by other apps. Turning them off removes that protection for a gain that is close to zero on processors made after 2019."
+  },
+  {
+    "id": "latency.vbs",
+    "category": "latency",
+    "title": "Turn off virtualization-based security",
+    "description": "Stops Windows from running its security core inside a hypervisor. With it on, every game runs on top of that hypervisor, which costs some frames on older processors. Needs a restart.",
+    "impact": 2,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "Virtualization-based security protects sign-in credentials and blocks kernel-level malware. Turning it off also turns off Memory Integrity and Credential Guard. Some anti-cheat systems require it. If your organization enforces it, this change has no effect."
+  },
+  {
+    "id": "input.winkey",
+    "category": "input",
+    "title": "Turn off the Windows keys",
+    "description": "Disables both Windows keys at the keyboard driver, so a slip of the thumb never throws you out of a match to the Start menu. Shortcuts that use the Windows key stop working too. Needs a restart to turn on or off.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Every Windows-key shortcut stops working, including Win+Shift+S for screenshots, Win+G for the Game Bar and Win+L to lock the PC."
+  },
+  {
+    "id": "input.langhotkey",
+    "category": "input",
+    "title": "Turn off the language switch shortcut",
+    "description": "Stops Alt+Shift and Ctrl+Shift from switching your keyboard language or layout. Both are easy to hit by accident in games, and suddenly your keys type the wrong characters. You can still switch from the taskbar or with Win+Space.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "input.ducking",
+    "category": "input",
+    "title": "Keep game volume up during voice chat",
+    "description": "Stops Windows from lowering every other sound by 80% whenever it thinks you are on a call. Discord and in-game voice chat trigger this, which makes footsteps and callouts hard to hear.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.rsc",
+    "category": "network",
+    "title": "Turn off receive segment coalescing",
+    "description": "Stops the network adapter from holding incoming packets back to merge them into larger ones. Merging saves processor time on big downloads but delays the small, frequent packets games send. Takes effect after a restart, so your connection is never interrupted.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "net.teredo",
+    "category": "network",
+    "title": "Turn off IPv6 tunneling",
+    "description": "Disables Teredo, 6to4 and ISATAP, old systems that tunnel IPv6 through IPv4. They add background traffic and extra network interfaces that almost no game uses. Real IPv6 from your provider keeps working.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Xbox party chat and some Xbox and Microsoft Store multiplayer games use Teredo to connect players. If you play those, leave this off."
+  },
+  {
+    "id": "memory.svchost",
+    "category": "memory",
+    "title": "Group Windows services into fewer processes",
+    "description": "Windows gives almost every service its own process on PCs with more than 3.5 GB of memory. This raises that threshold to your installed memory, so services share processes again: dozens fewer background processes and a few hundred megabytes back. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "When services share a process, one crashing service takes its neighbors down with it, and Task Manager can no longer show which service is using memory."
+  },
+  {
+    "id": "memory.ntfsmem",
+    "category": "memory",
+    "title": "Larger file system cache",
+    "description": "Lets NTFS keep more of its file tables in memory, which speeds up loading from large game folders with many small files. Uses some extra memory. Needs a restart.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "memory.longpaths",
+    "category": "memory",
+    "title": "Allow long file paths",
+    "description": "Lifts the 260-character limit on file paths. Mod managers, shader caches and game launchers with deep folders stop failing with \"path too long\" errors.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "services.diag",
+    "category": "services",
+    "title": "Turn off diagnostics services",
+    "description": "Disables the Diagnostic Policy services and the Program Compatibility Assistant. They watch apps for problems and offer troubleshooters, which costs background processor time and the occasional pop-up after a game closes.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "The built-in Windows troubleshooters, including the network troubleshooter, stop working while this is on."
+  },
+  {
+    "id": "services.bluetooth",
+    "category": "services",
+    "title": "Turn off Bluetooth services",
+    "description": "Disables the Bluetooth support, audio and hands-free services. Worth it only on PCs that never use a Bluetooth controller, headset, mouse or keyboard.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Every Bluetooth device stops working while this is on: controllers, headsets, mice, keyboards and phone links."
+  },
+  {
+    "id": "services.edgeupdate",
+    "category": "services",
+    "title": "Turn off Edge background updaters",
+    "description": "Disables the Microsoft Edge update services that wake up on a timer whether or not you use Edge. Edge still updates when you open its About page.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Edge and the WebView2 runtime many apps and launchers are built on stop updating themselves, so security fixes arrive only when you update by hand."
+  },
+  {
+    "id": "services.extras",
+    "category": "services",
+    "title": "Turn off phone, wallet, hotspot and media sharing services",
+    "description": "Disables Phone Service, Wallet, Mobile Hotspot, Windows Media Player network sharing and the Windows Insider service. None of them are used for gaming.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Sharing this PC’s internet as a hotspot, streaming your media library to other devices and joining the Windows Insider Program stop working while this is on."
+  },
+  {
+    "id": "privacy.ads",
+    "category": "privacy",
+    "title": "Remove ads from Start, Settings and Explorer",
+    "description": "Turns off Start menu recommendations and account nags, the suggested content in Settings, sync-provider ads in File Explorer, the \"finish setting up your device\" screens and experiences tailored from your diagnostic data.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.search",
+    "category": "privacy",
+    "title": "Search without highlights and cloud results",
+    "description": "Removes the daily \"search highlights\" artwork and news from the search box, and stops Windows Search from looking through your Microsoft and work accounts and keeping a search history on this device.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.tracking",
+    "category": "privacy",
+    "title": "Stop app launch and language tracking",
+    "description": "Stops Windows from recording which apps you open to rank Start and search results, and stops websites from reading your language list.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.ceip",
+    "category": "privacy",
+    "title": "Leave the Customer Experience Improvement Program",
+    "description": "Stops Windows from collecting and uploading usage statistics for the Customer Experience Improvement Program.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.clipboard",
+    "category": "privacy",
+    "title": "Keep the clipboard on this PC",
+    "description": "Stops Windows from syncing what you copy to Microsoft’s cloud and your other devices. Clipboard history on this PC (Win+V) keeps working.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.remoteassist",
+    "category": "privacy",
+    "title": "Turn off Remote Assistance",
+    "description": "Stops this PC from accepting Remote Assistance invitations, a way for someone else to view and control your desktop. Closes a door that scammers like to use.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.notifications",
+    "category": "visuals",
+    "title": "Turn off notification pop-ups",
+    "description": "Stops apps and Windows from sliding notifications over the corner of your screen, where they cover the minimap and can pull a fullscreen game out of focus.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "You stop seeing every notification pop-up, including messages, calendar reminders and download prompts. They are not kept for later."
+  },
+  {
+    "id": "visuals.taskbar",
+    "category": "visuals",
+    "title": "Slim taskbar",
+    "description": "Hides the search box and the Task View button from the taskbar. Search still opens when you press the Windows key and type.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.aeroshake",
+    "category": "visuals",
+    "title": "Turn off shake to minimize",
+    "description": "Stops Windows from minimizing every other window when you drag one back and forth quickly, which happens by accident when moving a windowed game.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.fileext",
+    "category": "visuals",
+    "title": "Show file extensions",
+    "description": "Shows the ending of every file name, such as .exe, .cfg or .ini. Makes editing game config files easier, and makes a \"photo.jpg.exe\" trick obvious.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.thispc",
+    "category": "visuals",
+    "title": "Open File Explorer to This PC",
+    "description": "File Explorer opens on your drives instead of the Home page, which loads recent files and cloud recommendations first.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.startupsound",
+    "category": "visuals",
+    "title": "Turn off the startup sound",
+    "description": "Windows starts without playing its startup chime.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "debloat.phonelink",
+    "category": "debloat",
+    "title": "Turn off Phone Link",
+    "description": "Stops Windows from linking to your phone and running the Phone Link connection in the background.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Phone Link stops working: no texts, calls or phone notifications on this PC."
+  },
+  {
+    "id": "debloat.cortana",
+    "category": "debloat",
+    "title": "Turn off Cortana",
+    "description": "Stops Cortana from running and listening in the background on Windows 10.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.minstate",
+    "category": "power",
+    "title": "Keep the processor at full speed",
+    "description": "Sets the minimum processor state on your current plan to 100%, so the CPU never drops its clocks between frames. Smoother frame times in CPU-bound games, more heat and power at idle.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "The processor runs at full clock speed all the time, so it uses more power and runs warmer even when the PC is idle."
+  },
+  {
+    "id": "power.idle",
+    "category": "power",
+    "title": "Never let the processor idle",
+    "description": "Turns off processor idle states on your current plan, so no core ever sleeps and none has to wake up when the game needs it. The lowest wake-up latency Windows can give, at a high cost in heat.",
+    "impact": 2,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "Every core runs flat out all the time, even on an empty desktop. Task Manager shows 100% usage, the processor draws its full power around the clock and the fans stay loud. A PC with weak cooling can overheat, throttle or shut down, and a laptop battery drains in well under an hour."
+  },
+  {
+    "id": "power.usblink",
+    "category": "power",
+    "title": "Turn off USB 3 link power saving",
+    "description": "Stops USB 3 ports from dropping into low-power link states on your current plan. Prevents dropouts and wake-up delay on USB headsets, capture cards and fast external drives.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.nosleep",
+    "category": "power",
+    "title": "Never sleep while plugged in",
+    "description": "Stops the PC from going to sleep on its own on your current plan, so long downloads, shader builds and AFK queues are never cut off. You can still put it to sleep yourself.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.mitigations",
+    "category": "latency",
+    "title": "Turn off exploit protection",
+    "description": "Disables the system-wide exploit mitigations Windows applies to every program, such as DEP, ASLR and Control Flow Guard. They add small checks to memory and function calls, which some tuners remove for the last percent of CPU time. Needs a restart.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "These mitigations are what turns many attacks into a harmless crash. Without them, a malicious file, mod or web page that hits a bug in a program can take over the PC instead. Vanguard (Valorant), FACEIT and other anti-cheat systems refuse to start without them, and some apps crash on launch. The measurable gain in games is close to zero."
+  },
+  {
+    "id": "latency.dep",
+    "category": "latency",
+    "title": "Turn off Data Execution Prevention",
+    "description": "Sets the boot option that switches Data Execution Prevention off for all of Windows. Found in old tuning guides; listed here for completeness. Needs a restart.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "Data Execution Prevention stops data in memory from being run as code, the oldest and most basic defense against exploits. With it off, many games do not start at all: Vanguard, Easy Anti-Cheat and BattlEye check for it. Changes the boot configuration; if BitLocker is on, Tachyon refuses until you suspend it. There is no measurable performance gain on modern processors."
+  },
+  {
+    "id": "graphics.tdr",
+    "category": "graphics",
+    "title": "Give the graphics driver longer to respond",
+    "description": "Raises the time Windows waits before it decides the graphics driver has hung and resets it, from 2 seconds to 10. Stops heavy scenes, shader compiles and loading screens from ending in a \"display driver stopped responding\" crash. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "When the graphics card really does hang, the screen stays frozen for 10 seconds instead of 2 before Windows recovers it."
+  },
+  {
+    "id": "input.queue",
+    "category": "input",
+    "title": "Smaller mouse and keyboard buffers",
+    "description": "Shrinks the queue Windows keeps for mouse and keyboard input from 100 events to 32, so input cannot pile up behind a busy system. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "With a very high polling rate mouse (4000 Hz or 8000 Hz), a smaller buffer can drop movements when the processor is busy, which feels like the cursor skipping."
+  },
+  {
+    "id": "net.ipv6",
+    "category": "network",
+    "title": "Turn off IPv6",
+    "description": "Disables IPv6 on every network adapter, so Windows stops trying IPv6 routes first. Helps on connections where the provider’s IPv6 is slower or less stable than its IPv4. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Microsoft advises against turning IPv6 off. Some providers only give full connectivity over IPv6, and Xbox networking, HomeGroup-style sharing and some VPNs rely on it. If games or sites stop connecting, turn this off again."
+  },
+  {
+    "id": "net.lso",
+    "category": "network",
+    "title": "Turn off large send offload",
+    "description": "Stops the network adapter from batching outgoing data into oversized packets. Buggy offload in some drivers causes lag spikes and packet loss; with it off, Windows splits packets itself. Takes effect after a restart, so your connection is never interrupted.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Uploads and large transfers use a little more processor time with offload turned off."
+  },
+  {
+    "id": "memory.pagefile",
+    "category": "memory",
+    "title": "Turn off the page file",
+    "description": "Removes the page file, so Windows can never move game memory out to the drive. Rules out stutter from paging on PCs with plenty of memory, and frees the drive space the file takes. Needs a restart.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "Without a page file, Windows has nowhere to go when memory fills up: the game or the whole PC stops with an out-of-memory error and unsaved work is lost. Some games and apps refuse to start without one, and Windows can no longer write a crash dump, so blue screens cannot be diagnosed."
+  },
+  {
+    "id": "memory.prefetch",
+    "category": "memory",
+    "title": "Turn off Prefetch",
+    "description": "Stops Windows from recording what each program loads at start-up and reading it ahead next time. On an SSD the read-ahead gains nothing and the tracing is background disk activity. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "On a hard drive, Windows and your apps start noticeably slower without Prefetch."
+  },
+  {
+    "id": "services.remote",
+    "category": "services",
+    "title": "Turn off Remote Desktop services",
+    "description": "Disables the services that let another computer sign in to this one with Remote Desktop. Fewer background services, and one less way in from the network.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "You can no longer connect to this PC with Remote Desktop while this is on. Connecting from this PC to others still works."
+  },
+  {
+    "id": "services.rare",
+    "category": "services",
+    "title": "Turn off smart card, sensor and parental control services",
+    "description": "Disables the smart card services, the sensor services, the AllJoyn router for smart-home devices and the parental controls monitor. A desktop gaming PC uses none of them.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Smart card and security key readers, automatic screen rotation and brightness, and Microsoft Family Safety limits stop working while this is on."
+  },
+  {
+    "id": "visuals.nolock",
+    "category": "visuals",
+    "title": "Skip the lock screen",
+    "description": "Goes straight to the sign-in box when the PC starts or wakes, without the picture-and-clock screen you have to click away first.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.auto",
+    "category": "updates",
+    "title": "Turn off automatic Windows updates",
+    "description": "Stops Windows from downloading and installing updates on its own, so an update never eats bandwidth mid-match or restarts the PC overnight. You can still update by hand in Settings.",
+    "impact": 2,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "Windows stops receiving security fixes until you install them yourself. Unpatched PCs are how most ransomware and account-stealing malware get in, and the holes are public within days of each monthly update. New games, drivers and anti-cheat systems can also require a recent Windows build. If you turn this on, check for updates by hand at least once a month."
+  },
+  {
+    "id": "security.uacdim",
+    "category": "security",
+    "title": "Administrator prompts without the dimmed screen",
+    "description": "Shows \"Do you want to allow this app\" prompts as a normal window instead of switching to a dimmed secure screen, which kicks fullscreen games to the desktop and makes some monitors flicker.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "On the normal desktop, another program could click or fake the prompt. The dimmed screen exists to prevent that."
+  },
+  {
+    "id": "security.uacsilent",
+    "category": "security",
+    "title": "Never ask before running as administrator",
+    "description": "Lets programs get administrator rights without the \"Do you want to allow this app\" prompt. Launchers, mod tools and anti-cheat installers start without interruption.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "That prompt is the one moment Windows asks before a program gets full control of the PC. With it off, anything you run, including a fake cheat, a cracked game or a bad mod, can silently install drivers, read saved passwords and turn off your antivirus. You will get no warning."
+  },
+  {
+    "id": "security.smartscreen",
+    "category": "security",
+    "title": "Turn off SmartScreen",
+    "description": "Stops Windows from checking each newly downloaded program with Microsoft before it runs. Removes the launch delay and the \"Windows protected your PC\" screen on unsigned tools, trainers and mods.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "SmartScreen is what stops a freshly downloaded, never-seen-before program from running without a warning. Game cheats, cracks and \"FPS boosters\" are the most common way gamers get account-stealing malware, and SmartScreen catches many of them. With it off, they run the moment you double-click."
+  },
+  {
+    "id": "security.blocklist",
+    "category": "security",
+    "title": "Turn off the vulnerable driver blocklist",
+    "description": "Stops Windows from blocking drivers Microsoft lists as vulnerable. Some older fan-control, RGB, overclocking and hardware-monitor tools need a blocked driver to work. Needs a restart.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "The blocked drivers have known holes that let any program take over the Windows kernel, and malware brings them along for exactly that purpose. With the blocklist off, such a driver loads without complaint. Kernel anti-cheat systems such as Vanguard may refuse to run. Turn this on only for a specific tool you trust that cannot work otherwise."
+  },
+  {
+    "id": "security.firewall",
+    "category": "security",
+    "title": "Turn off Windows Firewall",
+    "description": "Switches the Windows Firewall off for every network type, so no game, voice chat or self-hosted server is ever blocked by a missing rule.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "The firewall keeps other devices from connecting to services on this PC. With it off, anything on your network, and on public Wi-Fi everyone in the room, can reach file sharing, remote access and any game server or tool that listens for connections. It does not make games faster; allowing one game through the firewall fixes the same problems safely."
+  },
+  {
+    "id": "debloat.appraiser",
+    "category": "debloat",
+    "title": "Stop compatibility and telemetry scans",
+    "description": "Disables the scheduled tasks behind CompatTelRunner.exe and the Customer Experience program, which wake up to scan every installed program and can hold a core and the disk busy for minutes. Also stops disk diagnostics, feedback and map-update tasks.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "debloat.oem",
+    "category": "debloat",
+    "title": "Block manufacturer bloatware auto-installs",
+    "description": "Stops Windows from running the installer some motherboard and laptop makers hide in the firmware (the WPBT table that brings back vendor control panels after every reinstall), and from downloading manufacturer apps for devices you plug in. Drivers still install.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Some anti-theft services, such as Absolute (Computrace), use the same firmware mechanism and stop reinstalling themselves. Leave this off if your work or school manages this PC."
+  },
+  {
+    "id": "debloat.consumer",
+    "category": "debloat",
+    "title": "Stop Windows installing promoted apps",
+    "description": "Turns off \"Microsoft consumer experiences\", the feature that installs games and third-party apps from the Store on its own, along with preinstalled OEM suggestions. Apps you removed in Debloat stay removed.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "debloat.onedrive",
+    "category": "debloat",
+    "title": "Turn off OneDrive",
+    "description": "Applies the Windows policy that stops OneDrive from starting and syncing, so it no longer uploads, indexes and holds memory in the background. OneDrive stays installed; turning this off lets it start again. Takes effect when you next sign in.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Files that only live in OneDrive (shown with a cloud icon) cannot be opened from File Explorer while this is on. Make them \"Always keep on this device\" first, or use onedrive.com."
+  },
+  {
+    "id": "debloat.reserved",
+    "category": "debloat",
+    "title": "Release reserved storage",
+    "description": "Windows keeps about 7 GB of your system drive set aside for updates. This gives it back. Updates still install, but on a nearly full drive Windows may ask for space first.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  }
 ]

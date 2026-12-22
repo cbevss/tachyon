@@ -7,8 +7,8 @@ import { Impact, Toggle } from '../ui'
 export function useTweakToggle(): (t: TweakView, on: boolean) => Promise<void> {
   const { setTweaks, confirm } = useApp()
   return async (t, on) => {
-    // A change that is not recommended here gets the fuller warning from setTweaks instead.
-    if (on && t.advice.level !== 'avoid' && (t.warning || t.risk === 'advanced')) {
+    // A dangerous change, or one that is not recommended here, gets the fuller warning from setTweaks instead.
+    if (on && t.risk !== 'dangerous' && t.advice.level !== 'avoid' && (t.warning || t.risk === 'advanced')) {
       const ok = await confirm({
         title: `Turn on ${t.title.toLowerCase()}?`,
         body: <p>{t.warning ?? 'This is an advanced change. It helps on most PCs, but on some hardware it can cause problems. You can turn it off again here.'}</p>,
@@ -26,9 +26,9 @@ export function useBulkToggle(): (items: TweakView[], on: boolean, title: string
   return async (items, on, title) => {
     const ids = items.filter((t) => t.state !== 'unsupported' && !t.locked && (on ? t.state !== 'applied' : t.state === 'applied' || (t.state === 'partial' && t.hasBackup))).map((t) => t.id)
     if (!ids.length) return
-    const risky = on ? items.filter((t) => ids.includes(t.id) && (t.warning || t.risk === 'advanced')) : []
+    const risky = on ? items.filter((t) => ids.includes(t.id) && t.risk !== 'dangerous' && (t.warning || t.risk === 'advanced')) : []
     // When some are not recommended here, the warning from setTweaks is the confirmation.
-    const flagged = on && items.some((t) => ids.includes(t.id) && t.advice.level === 'avoid')
+    const flagged = on && items.some((t) => ids.includes(t.id) && (t.advice.level === 'avoid' || t.risk === 'dangerous'))
     const ok = flagged || await confirm({
       title: `${on ? 'Turn on' : 'Turn off'} ${ids.length} ${title} changes?`,
       body: (
@@ -51,6 +51,7 @@ export function TweakRow({ t, busy, onToggle }: { t: TweakView; busy: boolean; o
         <div className="tweak-title">
           <span>{t.title}</span>
           <Impact level={t.impact} />
+          {t.risk === 'dangerous' && <span className="tag danger">Dangerous</span>}
           {t.risk === 'advanced' && <span className="tag warn">Advanced</span>}
           {t.risk === 'moderate' && <span className="tag">Situational</span>}
           {t.reboot && <span className="tag">Needs restart</span>}

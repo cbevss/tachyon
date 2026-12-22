@@ -12,6 +12,7 @@ export type CategoryId =
   | 'visuals'
   | 'updates'
   | 'debloat'
+  | 'security'
 
 export interface CategoryInfo {
   id: CategoryId
@@ -20,7 +21,8 @@ export interface CategoryInfo {
 }
 
 export type Impact = 1 | 2 | 3
-export type Risk = 'safe' | 'moderate' | 'advanced'
+/** 'dangerous' changes can cost security, stability or hardware health, and are never turned on without their own warning. */
+export type Risk = 'safe' | 'moderate' | 'advanced' | 'dangerous'
 
 export interface TweakMeta {
   id: string

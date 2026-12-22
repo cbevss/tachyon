@@ -11,6 +11,7 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'privacy', title: 'Privacy & background', blurb: 'Telemetry, ads and apps that run when you are not looking.' },
   { id: 'visuals', title: 'Visuals & desktop', blurb: 'Animations, delays and timeouts.' },
   { id: 'updates', title: 'Updates', blurb: 'Keep Windows Update from getting in the way.' },
+  { id: 'security', title: 'Security trade-offs', blurb: 'Protections that get in the way of some games and tools. Each one has a real cost: read the warning.' },
   { id: 'debloat', title: 'Debloat', blurb: 'Background scans, promoted apps and OEM extras Windows adds on its own.' }
 ]
 

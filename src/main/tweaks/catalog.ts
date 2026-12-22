@@ -302,7 +302,7 @@ export const TWEAKS: TweakDef[] = [
     description:
       'Memory Integrity (HVCI) runs kernel code checks inside a virtual machine, which Microsoft notes can cost performance in games. Turning it off removes that overhead after a restart. Windows Security will show a warning while it is off.',
     impact: 2,
-    risk: 'advanced',
+    risk: 'dangerous',
     reboot: true,
     warning:
       'Memory Integrity blocks malicious and vulnerable drivers from taking over the Windows kernel. Turning it off lowers that protection. Some anti-cheat systems and work or school PCs require it; if a game refuses to start, turn this off again. If your organization enforces it, this change has no effect.',
@@ -1462,7 +1462,7 @@ export const TWEAKS: TweakDef[] = [
     description:
       'Disables the Windows protections against speculative-execution attacks. They cost a few percent on older processors, mostly in disk- and system-call-heavy work. Needs a restart.',
     impact: 1,
-    risk: 'advanced',
+    risk: 'dangerous',
     reboot: true,
     warning:
       'These mitigations stop websites and programs from reading memory they should not see, including passwords held by other apps. Turning them off removes that protection for a gain that is close to zero on processors made after 2019.',
@@ -1478,7 +1478,7 @@ export const TWEAKS: TweakDef[] = [
     description:
       'Stops Windows from running its security core inside a hypervisor. With it on, every game runs on top of that hypervisor, which costs some frames on older processors. Needs a restart.',
     impact: 2,
-    risk: 'advanced',
+    risk: 'dangerous',
     reboot: true,
     warning:
       'Virtualization-based security protects sign-in credentials and blocks kernel-level malware. Turning it off also turns off Memory Integrity and Credential Guard. Some anti-cheat systems require it. If your organization enforces it, this change has no effect.',
@@ -1850,6 +1850,349 @@ export const TWEAKS: TweakDef[] = [
     reboot: false,
     applicable: String.raw`return ([Environment]::OSVersion.Version.Build -lt 22000)`,
     reg: [{ path: `${POL}\\Windows Search`, name: 'AllowCortana', kind: 'DWord', value: 0 }]
+  },
+
+  /* ============================== ADDED IN 1.6 ============================== */
+  {
+    id: 'power.minstate',
+    category: 'power',
+    title: 'Keep the processor at full speed',
+    description: 'Sets the minimum processor state on your current plan to 100%, so the CPU never drops its clocks between frames. Smoother frame times in CPU-bound games, more heat and power at idle.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'The processor runs at full clock speed all the time, so it uses more power and runs warmer even when the PC is idle.',
+    applicable: planSettingExists('SUB_PROCESSOR', 'PROCTHROTTLEMIN'),
+    script: currentPlanSetting('SUB_PROCESSOR', 'PROCTHROTTLEMIN', 100, 5)
+  },
+  {
+    id: 'power.idle',
+    category: 'power',
+    title: 'Never let the processor idle',
+    description:
+      'Turns off processor idle states on your current plan, so no core ever sleeps and none has to wake up when the game needs it. The lowest wake-up latency Windows can give, at a high cost in heat.',
+    impact: 2,
+    risk: 'dangerous',
+    reboot: false,
+    warning:
+      'Every core runs flat out all the time, even on an empty desktop. Task Manager shows 100% usage, the processor draws its full power around the clock and the fans stay loud. A PC with weak cooling can overheat, throttle or shut down, and a laptop battery drains in well under an hour.',
+    applicable: planSettingExists('SUB_PROCESSOR', 'IDLEDISABLE'),
+    script: currentPlanSetting('SUB_PROCESSOR', 'IDLEDISABLE', 1, 0)
+  },
+  {
+    id: 'power.usblink',
+    category: 'power',
+    title: 'Turn off USB 3 link power saving',
+    description: 'Stops USB 3 ports from dropping into low-power link states on your current plan. Prevents dropouts and wake-up delay on USB headsets, capture cards and fast external drives.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('2a737441-1930-4402-8d77-b2bebba308a3', 'd4e98f31-5ffe-4ce1-be31-1b38b384c009'),
+    script: currentPlanSetting('2a737441-1930-4402-8d77-b2bebba308a3', 'd4e98f31-5ffe-4ce1-be31-1b38b384c009', 0, 1)
+  },
+  {
+    id: 'power.nosleep',
+    category: 'power',
+    title: 'Never sleep while plugged in',
+    description: 'Stops the PC from going to sleep on its own on your current plan, so long downloads, shader builds and AFK queues are never cut off. You can still put it to sleep yourself.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('SUB_SLEEP', 'STANDBYIDLE'),
+    script: currentPlanSetting('SUB_SLEEP', 'STANDBYIDLE', 0, 1800)
+  },
+  {
+    id: 'latency.mitigations',
+    category: 'latency',
+    title: 'Turn off exploit protection',
+    description:
+      'Disables the system-wide exploit mitigations Windows applies to every program, such as DEP, ASLR and Control Flow Guard. They add small checks to memory and function calls, which some tuners remove for the last percent of CPU time. Needs a restart.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: true,
+    warning:
+      'These mitigations are what turns many attacks into a harmless crash. Without them, a malicious file, mod or web page that hits a bug in a program can take over the PC instead. Vanguard (Valorant), FACEIT and other anti-cheat systems refuse to start without them, and some apps crash on launch. The measurable gain in games is close to zero.',
+    // No def: Windows has no system-wide override by default, so off means the value is removed.
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel', name: 'MitigationOptions', kind: 'Binary', value: '222222222222222222222222222222222222222222222222' }]
+  },
+  {
+    id: 'latency.dep',
+    category: 'latency',
+    title: 'Turn off Data Execution Prevention',
+    description: 'Sets the boot option that switches Data Execution Prevention off for all of Windows. Found in old tuning guides; listed here for completeness. Needs a restart.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: true,
+    warning:
+      'Data Execution Prevention stops data in memory from being run as code, the oldest and most basic defense against exploits. With it off, many games do not start at all: Vanguard, Easy Anti-Cheat and BattlEye check for it. Changes the boot configuration; if BitLocker is on, Tachyon refuses until you suspend it. There is no measurable performance gain on modern processors.',
+    applicable: String.raw`return (Test-Admin)`,
+    script: {
+      check: String.raw`$v = Get-BcdValue 'nx'; return ($null -ne $v -and $v -match '^AlwaysOff$')`,
+      apply: String.raw`
+        if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then apply this.' }
+        $prev = Get-BcdValue 'nx'
+        Assert-Native 'bcdedit.exe' @('/set', 'nx', 'AlwaysOff') | Out-Null
+        return @{ prev = "$prev" }`,
+      revert: String.raw`
+        if (Test-BitLockerOn) { throw 'BitLocker is protecting the system drive. Suspend BitLocker first, then revert this.' }
+        $to = 'OptIn'
+        if ($null -ne $State -and "$($State.prev)" -match '^(OptIn|OptOut|AlwaysOn)$') { $to = "$($State.prev)" }
+        Assert-Native 'bcdedit.exe' @('/set', 'nx', $to) | Out-Null`
+    }
+  },
+  {
+    id: 'graphics.tdr',
+    category: 'graphics',
+    title: 'Give the graphics driver longer to respond',
+    description:
+      'Raises the time Windows waits before it decides the graphics driver has hung and resets it, from 2 seconds to 10. Stops heavy scenes, shader compiles and loading screens from ending in a "display driver stopped responding" crash. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'When the graphics card really does hang, the screen stays frozen for 10 seconds instead of 2 before Windows recovers it.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers', name: 'TdrDelay', kind: 'DWord', value: 10 }]
+  },
+  {
+    id: 'input.queue',
+    category: 'input',
+    title: 'Smaller mouse and keyboard buffers',
+    description: 'Shrinks the queue Windows keeps for mouse and keyboard input from 100 events to 32, so input cannot pile up behind a busy system. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'With a very high polling rate mouse (4000 Hz or 8000 Hz), a smaller buffer can drop movements when the processor is busy, which feels like the cursor skipping.',
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\mouclass\\Parameters', name: 'MouseDataQueueSize', kind: 'DWord', value: 32, def: 100 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\kbdclass\\Parameters', name: 'KeyboardDataQueueSize', kind: 'DWord', value: 32, def: 100 }
+    ]
+  },
+  {
+    id: 'net.ipv6',
+    category: 'network',
+    title: 'Turn off IPv6',
+    description: 'Disables IPv6 on every network adapter, so Windows stops trying IPv6 routes first. Helps on connections where the provider’s IPv6 is slower or less stable than its IPv4. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Microsoft advises against turning IPv6 off. Some providers only give full connectivity over IPv6, and Xbox networking, HomeGroup-style sharing and some VPNs rely on it. If games or sites stop connecting, turn this off again.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip6\\Parameters', name: 'DisabledComponents', kind: 'DWord', value: 255 }]
+  },
+  {
+    id: 'net.lso',
+    category: 'network',
+    title: 'Turn off large send offload',
+    description:
+      'Stops the network adapter from batching outgoing data into oversized packets. Buggy offload in some drivers causes lag spikes and packet loss; with it off, Windows splits packets itself. Takes effect after a restart, so your connection is never interrupted.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Uploads and large transfers use a little more processor time with offload turned off.',
+    applicable: String.raw`
+      $a = Get-PrimaryAdapter
+      if (-not $a) { return $false }
+      return (@(Get-NetAdapterLso -Name $a.Name -ErrorAction SilentlyContinue).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { return $false }
+        $r = @(Get-NetAdapterLso -Name $a.Name -ErrorAction SilentlyContinue)
+        if ($r.Count -eq 0) { return $false }
+        foreach ($x in $r) { if ($x.IPv4Enabled -or $x.IPv6Enabled) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $a = Get-PrimaryAdapter
+        if (-not $a) { throw 'No connected network adapter found' }
+        $r = Get-NetAdapterLso -Name $a.Name -ErrorAction Stop | Select-Object -First 1
+        $st = @{ adapter = $a.Name; v4 = [bool]$r.IPv4Enabled; v6 = [bool]$r.IPv6Enabled }
+        Disable-NetAdapterLso -Name $a.Name -NoRestart -ErrorAction Stop
+        return $st`,
+      revert: String.raw`
+        $name = $null; $v4 = $true; $v6 = $true
+        if ($null -ne $State -and $State.adapter) { $name = [string]$State.adapter; if ($State.v4 -or $State.v6) { $v4 = [bool]$State.v4; $v6 = [bool]$State.v6 } }
+        if (-not $name -or -not (Get-NetAdapter -Name $name -ErrorAction SilentlyContinue)) { $a = Get-PrimaryAdapter; if (-not $a) { return }; $name = $a.Name }
+        if ($v4) { Enable-NetAdapterLso -Name $name -IPv4 -NoRestart -ErrorAction SilentlyContinue }
+        if ($v6) { Enable-NetAdapterLso -Name $name -IPv6 -NoRestart -ErrorAction SilentlyContinue }`
+    }
+  },
+  {
+    id: 'memory.pagefile',
+    category: 'memory',
+    title: 'Turn off the page file',
+    description:
+      'Removes the page file, so Windows can never move game memory out to the drive. Rules out stutter from paging on PCs with plenty of memory, and frees the drive space the file takes. Needs a restart.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: true,
+    warning:
+      'Without a page file, Windows has nowhere to go when memory fills up: the game or the whole PC stops with an out-of-memory error and unsaved work is lost. Some games and apps refuse to start without one, and Windows can no longer write a crash dump, so blue screens cannot be diagnosed.',
+    script: {
+      check: String.raw`
+        $cs = Get-CimInstance Win32_ComputerSystem
+        return ((-not $cs.AutomaticManagedPagefile) -and (@(Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue).Count -eq 0))`,
+      apply: String.raw`
+        $cs = Get-CimInstance Win32_ComputerSystem
+        $files = @(Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue | ForEach-Object { @{ name = "$($_.Name)"; initial = [int]$_.InitialSize; maximum = [int]$_.MaximumSize } })
+        $st = @{ auto = [bool]$cs.AutomaticManagedPagefile; files = $files }
+        if ($cs.AutomaticManagedPagefile) { Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $false } -ErrorAction Stop }
+        Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue | Remove-CimInstance -ErrorAction Stop
+        return $st`,
+      revert: String.raw`
+        $cs = Get-CimInstance Win32_ComputerSystem
+        $files = @()
+        if ($null -ne $State -and -not $State.auto -and $State.files) { $files = @($State.files | Where-Object { $_.name }) }
+        if ($files.Count -gt 0) {
+          foreach ($f in $files) {
+            if (-not (Get-CimInstance Win32_PageFileSetting -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $f.name })) {
+              New-CimInstance -ClassName Win32_PageFileSetting -Property @{ Name = [string]$f.name; InitialSize = [uint32]$f.initial; MaximumSize = [uint32]$f.maximum } -ErrorAction Stop | Out-Null
+            }
+          }
+          return
+        }
+        # No record of a custom page file: hand it back to Windows, which is the default.
+        Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = $true } -ErrorAction Stop`
+    }
+  },
+  {
+    id: 'memory.prefetch',
+    category: 'memory',
+    title: 'Turn off Prefetch',
+    description: 'Stops Windows from recording what each program loads at start-up and reading it ahead next time. On an SSD the read-ahead gains nothing and the tracing is background disk activity. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'On a hard drive, Windows and your apps start noticeably slower without Prefetch.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management\\PrefetchParameters', name: 'EnablePrefetcher', kind: 'DWord', value: 0, def: 3 }]
+  },
+  {
+    id: 'services.remote',
+    category: 'services',
+    title: 'Turn off Remote Desktop services',
+    description: 'Disables the services that let another computer sign in to this one with Remote Desktop. Fewer background services, and one less way in from the network.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'You can no longer connect to this PC with Remote Desktop while this is on. Connecting from this PC to others still works.',
+    services: [
+      { name: 'TermService', start: 4, def: 3 },
+      { name: 'SessionEnv', start: 4, def: 3 },
+      { name: 'UmRdpService', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.rare',
+    category: 'services',
+    title: 'Turn off smart card, sensor and parental control services',
+    description: 'Disables the smart card services, the sensor services, the AllJoyn router for smart-home devices and the parental controls monitor. A desktop gaming PC uses none of them.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Smart card and security key readers, automatic screen rotation and brightness, and Microsoft Family Safety limits stop working while this is on.',
+    services: [
+      { name: 'SCardSvr', start: 4, def: 3 },
+      { name: 'ScDeviceEnum', start: 4, def: 3 },
+      { name: 'SCPolicySvc', start: 4, def: 3 },
+      { name: 'SensorService', start: 4, def: 3 },
+      { name: 'SensrSvc', start: 4, def: 3 },
+      { name: 'SensorDataService', start: 4, def: 3 },
+      { name: 'AJRouter', start: 4, def: 3 },
+      { name: 'WpcMonSvc', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'visuals.nolock',
+    category: 'visuals',
+    title: 'Skip the lock screen',
+    description: 'Goes straight to the sign-in box when the PC starts or wakes, without the picture-and-clock screen you have to click away first.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\Personalization`, name: 'NoLockScreen', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'updates.auto',
+    category: 'updates',
+    title: 'Turn off automatic Windows updates',
+    description: 'Stops Windows from downloading and installing updates on its own, so an update never eats bandwidth mid-match or restarts the PC overnight. You can still update by hand in Settings.',
+    impact: 2,
+    risk: 'dangerous',
+    reboot: false,
+    warning:
+      'Windows stops receiving security fixes until you install them yourself. Unpatched PCs are how most ransomware and account-stealing malware get in, and the holes are public within days of each monthly update. New games, drivers and anti-cheat systems can also require a recent Windows build. If you turn this on, check for updates by hand at least once a month.',
+    reg: [{ path: `${POL}\\WindowsUpdate\\AU`, name: 'NoAutoUpdate', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'security.uacdim',
+    category: 'security',
+    title: 'Administrator prompts without the dimmed screen',
+    description: 'Shows "Do you want to allow this app" prompts as a normal window instead of switching to a dimmed secure screen, which kicks fullscreen games to the desktop and makes some monitors flicker.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'On the normal desktop, another program could click or fake the prompt. The dimmed screen exists to prevent that.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', name: 'PromptOnSecureDesktop', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'security.uacsilent',
+    category: 'security',
+    title: 'Never ask before running as administrator',
+    description: 'Lets programs get administrator rights without the "Do you want to allow this app" prompt. Launchers, mod tools and anti-cheat installers start without interruption.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: false,
+    warning:
+      'That prompt is the one moment Windows asks before a program gets full control of the PC. With it off, anything you run, including a fake cheat, a cracked game or a bad mod, can silently install drivers, read saved passwords and turn off your antivirus. You will get no warning.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', name: 'ConsentPromptBehaviorAdmin', kind: 'DWord', value: 0, def: 5 }]
+  },
+  {
+    id: 'security.smartscreen',
+    category: 'security',
+    title: 'Turn off SmartScreen',
+    description: 'Stops Windows from checking each newly downloaded program with Microsoft before it runs. Removes the launch delay and the "Windows protected your PC" screen on unsigned tools, trainers and mods.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: false,
+    warning:
+      'SmartScreen is what stops a freshly downloaded, never-seen-before program from running without a warning. Game cheats, cracks and "FPS boosters" are the most common way gamers get account-stealing malware, and SmartScreen catches many of them. With it off, they run the moment you double-click.',
+    reg: [{ path: `${POL}\\System`, name: 'EnableSmartScreen', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'security.blocklist',
+    category: 'security',
+    title: 'Turn off the vulnerable driver blocklist',
+    description: 'Stops Windows from blocking drivers Microsoft lists as vulnerable. Some older fan-control, RGB, overclocking and hardware-monitor tools need a blocked driver to work. Needs a restart.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: true,
+    warning:
+      'The blocked drivers have known holes that let any program take over the Windows kernel, and malware brings them along for exactly that purpose. With the blocklist off, such a driver loads without complaint. Kernel anti-cheat systems such as Vanguard may refuse to run. Turn this on only for a specific tool you trust that cannot work otherwise.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CI\\Config', name: 'VulnerableDriverBlocklistEnable', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'security.firewall',
+    category: 'security',
+    title: 'Turn off Windows Firewall',
+    description: 'Switches the Windows Firewall off for every network type, so no game, voice chat or self-hosted server is ever blocked by a missing rule.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: false,
+    warning:
+      'The firewall keeps other devices from connecting to services on this PC. With it off, anything on your network, and on public Wi-Fi everyone in the room, can reach file sharing, remote access and any game server or tool that listens for connections. It does not make games faster; allowing one game through the firewall fixes the same problems safely.',
+    script: {
+      check: String.raw`
+        $p = @(Get-NetFirewallProfile -ErrorAction SilentlyContinue)
+        if ($p.Count -eq 0) { return $false }
+        return (@($p | Where-Object { "$($_.Enabled)" -eq 'True' }).Count -eq 0)`,
+      apply: String.raw`
+        $on = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { "$($_.Enabled)" -eq 'True' } | ForEach-Object { "$($_.Name)" })
+        Set-NetFirewallProfile -All -Enabled False -ErrorAction Stop
+        return @{ on = $on }`,
+      revert: String.raw`
+        $names = @()
+        if ($null -ne $State -and $State.on) { $names = @($State.on | Where-Object { "$_" -match '^(Domain|Private|Public)$' }) }
+        # Without a record, or when every profile was already off, the Windows default is on everywhere.
+        if ($names.Count -eq 0) { Set-NetFirewallProfile -All -Enabled True -ErrorAction Stop; return }
+        foreach ($n in $names) { Set-NetFirewallProfile -Name "$n" -Enabled True -ErrorAction Stop }`
+    }
   },
 
   /* ============================== DEBLOAT ============================== */

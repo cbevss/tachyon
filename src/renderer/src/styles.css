@@ -760,6 +760,16 @@ p {
   background: rgb(255 181 71 / 0.09);
 }
 
+.tag.danger {
+  color: var(--danger);
+  border-color: rgb(255 107 129 / 0.45);
+  background: rgb(255 107 129 / 0.1);
+}
+
+.advice-item.danger .advice-title {
+  color: var(--danger);
+}
+
 .tag.accent {
   color: var(--ion);
   border-color: rgb(62 224 255 / 0.38);

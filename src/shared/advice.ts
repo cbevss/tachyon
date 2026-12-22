@@ -42,6 +42,17 @@ const AVOID: Record<string, Rule[]> = {
   'services.bluetooth': [(s) => s.bluetooth && 'This PC has Bluetooth. Controllers, headsets, mice and keyboards connected over it stop working while this is on.'],
   'net.teredo': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox party chat and multiplayer use Teredo to connect players.'],
   'memory.svchost': [(s) => s.ramGb < 8 && `This PC has ${gb(s.ramGb)} of memory. Windows already groups services on PCs this size, so there is nothing to gain.`],
+  'power.idle': [(s) => onBattery(s) && 'This is a laptop. With idle states off it runs at full power all the time: the battery empties in under an hour and the cooling may not keep up.'],
+  'power.minstate': [(s) => onBattery(s) && 'This is a laptop. A processor that never slows down costs battery life and heat.'],
+  'memory.pagefile': [
+    (s) =>
+      s.ramGb < 32
+        ? `This PC has ${gb(s.ramGb)} of memory. Modern games alone can use most of that, and without a page file the game closes the moment memory runs out.`
+        : `Even with ${gb(s.ramGb)} of memory, Windows and some games expect a page file to exist, and there is nothing to gain while memory is not full.`
+  ],
+  'memory.prefetch': [(s) => s.systemDisk === 'HDD' && 'Windows is installed on a hard drive. Prefetch is what keeps start-up and app launches bearable on a slow disk.'],
+  'net.ipv6': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox networking prefers IPv6 and reports connection problems without it.'],
+  'services.rare': [(s) => s.isLaptop && 'This is a laptop. The sensor services handle automatic brightness and screen rotation.'],
   'latency.hvci': [
     (s) =>
       `Memory Integrity blocks malicious drivers from taking over Windows. ${
@@ -67,7 +78,7 @@ const AVOID: Record<string, Rule[]> = {
   'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
 }
 
-const MANAGED_PREFIXES = ['privacy.', 'updates.', 'debloat.']
+const MANAGED_PREFIXES = ['privacy.', 'updates.', 'debloat.', 'security.']
 const managed: Rule = (s) => s.managed && 'This PC is joined to a work or school domain. Your organization sets these policies and may undo the change or flag it.'
 
 /** Changes that are worth turning on because of what this PC is. */
@@ -79,6 +90,8 @@ const PROMOTE: Record<string, Rule> = {
   'graphics.nvidia': (s) => s.gpuVendors.includes('nvidia') && 'NVIDIA graphics found.',
   'power.boost': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
   'power.epp': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
+  'power.nosleep': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
+  'power.usblink': (s) => !s.isLaptop && !s.virtualMachine && 'Desktop PC: there is no battery to save.',
   'memory.ntfsmem': (s) => s.ramGb >= 16 && `${gb(s.ramGb)} of memory leaves room for a larger file system cache.`,
   'privacy.bgapps': (s) => s.ramGb <= 8 && `With ${gb(s.ramGb)} of memory, every background app takes room from your game.`,
   'visuals.effects': (s) => integratedOnly(s) && 'Integrated graphics: fewer desktop effects leave more of it for games.',
