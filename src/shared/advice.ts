@@ -75,6 +75,8 @@ const AVOID: Record<string, Rule[]> = {
   ],
   'debloat.oem': [(s) => s.isLaptop && 'This is a laptop. Makers deliver the fan, battery and hotkey software through the mechanism this blocks.'],
   'updates.defer': [(s) => s.insider && 'This PC runs a Windows Insider Preview build. Preview builds expire, so delaying their updates can leave you on a build that stops booting.'],
+  'privacy.findmydevice': [(s) => s.isLaptop && 'This is a laptop. Find my device is how you locate or lock it if it is lost or stolen.'],
+  'power.waketimers': [(s) => s.isLaptop && 'This is a laptop. Wake timers let it install updates and finish maintenance while it is asleep and plugged in, instead of when you open it.'],
   'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
 }
 

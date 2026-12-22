@@ -2281,6 +2281,305 @@ export const TWEAKS: TweakDef[] = [
     }
   },
 
+  /* ============================== ADDED IN 1.7 ============================== */
+  {
+    id: 'power.waketimers',
+    category: 'power',
+    title: 'Stop wake timers',
+    description: 'Stops scheduled tasks and updates from waking the PC out of sleep on your current plan, so it does not turn itself on at night to run maintenance.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('238c9fa8-0aad-41ed-83f4-97be242c8f20', 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d'),
+    script: currentPlanSetting('238c9fa8-0aad-41ed-83f4-97be242c8f20', 'bd3b718a-0680-4d9d-8ab2-e1d2b4ac806d', 0, 1)
+  },
+  {
+    id: 'input.narrator',
+    category: 'input',
+    title: 'Turn off the Narrator shortcut',
+    description: 'Stops Win + Ctrl + Enter from starting the Narrator screen reader, which talks over the game and steals focus when you hit it by accident.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Narrator\\NoRoam', name: 'WinEnterLaunchEnabled', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'input.printscreen',
+    category: 'input',
+    title: 'Keep Print Screen for games',
+    description: 'Stops the Print Screen key from opening the Snipping Tool overlay, which pulls you out of a fullscreen game. The key goes back to copying the screen, and game and launcher screenshot keys work again.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Control Panel\\Keyboard', name: 'PrintScreenKeyForSnippingEnabled', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'net.llmnr',
+    category: 'network',
+    title: 'Turn off local name broadcasts',
+    description: 'Stops Windows from shouting every name it cannot resolve to the whole local network (LLMNR). Less chatter on the connection, and it closes a well-known way for another device on the network to capture your sign-in.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'On a home network without its own DNS, reaching another PC or a NAS by name can stop working. Use its IP address, or turn this off again.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient', name: 'EnableMulticast', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'net.hotspot',
+    category: 'network',
+    title: 'Stop Wi-Fi joining suggested hotspots',
+    description: 'Stops Windows from connecting on its own to open hotspots and networks it thinks are good, so the PC never hops to a slower or unsafe network behind your back.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\WcmSvc\\wifinetworkmanager\\config', name: 'AutoConnectAllowedOEM', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'net.negcache',
+    category: 'network',
+    title: 'Do not remember failed lookups',
+    description: 'Stops Windows from caching a failed name lookup. When a game or login server drops for a moment, the next attempt asks again straight away instead of failing from memory for several seconds.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters', name: 'MaxNegativeCacheTtl', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'net.ports',
+    category: 'network',
+    title: 'More outgoing connections',
+    description: 'Raises the number of ports Windows can use for outgoing connections and frees closed ones after 30 seconds instead of two minutes. Helps when you host game servers, seed downloads or run many launchers at once. Needs a restart.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters', name: 'MaxUserPort', kind: 'DWord', value: 65534 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters', name: 'TcpTimedWaitDelay', kind: 'DWord', value: 30 }
+    ]
+  },
+  {
+    id: 'memory.storagesense',
+    category: 'memory',
+    title: 'Turn off Storage Sense',
+    description: 'Stops Windows from running its automatic clean-up in the background and deleting files from Downloads and the Recycle Bin on its own. Use Boost-Ups to clean when you choose to.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Windows no longer frees space by itself when the drive fills up. Run a clean-up from Boost-Ups now and then.',
+    reg: [{ path: `${POL}\\StorageSense`, name: 'AllowStorageSenseGlobal', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'services.hyperv',
+    category: 'services',
+    title: 'Turn off virtual machine guest services',
+    description: 'Disables the eight services Windows only uses when it is itself running inside a Hyper-V virtual machine. On a real PC they do nothing. Hyper-V, WSL and emulators on this PC keep working.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'If this copy of Windows runs inside a virtual machine, leave this off: time sync, clean shutdown and copy and paste with the host stop working.',
+    services: [
+      { name: 'vmickvpexchange', start: 4, def: 3 },
+      { name: 'vmicguestinterface', start: 4, def: 3 },
+      { name: 'vmicshutdown', start: 4, def: 3 },
+      { name: 'vmicheartbeat', start: 4, def: 3 },
+      { name: 'vmicvmsession', start: 4, def: 3 },
+      { name: 'vmicrdv', start: 4, def: 3 },
+      { name: 'vmictimesync', start: 4, def: 3 },
+      { name: 'vmicvss', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.troubleshoot',
+    category: 'services',
+    title: 'Turn off troubleshooting services',
+    description: 'Disables the services behind the automatic "recommended troubleshooting" and the diagnostics collector, which wake up in the background to look for problems to fix on their own.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'The troubleshooters in Settings and Get Help do not run while this is on.',
+    services: [
+      { name: 'TroubleshootingSvc', start: 4, def: 3 },
+      { name: 'diagsvc', start: 4, def: 3 },
+      { name: 'diagnosticshub.standardcollector.service', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'privacy.inventory',
+    category: 'privacy',
+    title: 'Stop app inventory and usage recording',
+    description: 'Stops the Inventory Collector that catalogs every program, driver and file on the PC for Microsoft, the Application Impact Telemetry that measures how you use them, and the Steps Recorder.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\AppCompat`, name: 'DisableInventory', kind: 'DWord', value: 1 },
+      { path: `${POL}\\AppCompat`, name: 'AITEnable', kind: 'DWord', value: 0 },
+      { path: `${POL}\\AppCompat`, name: 'DisableUAR', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.edgedata',
+    category: 'privacy',
+    title: 'Quiet Microsoft Edge',
+    description: 'Turns off the extras Edge runs alongside browsing: diagnostic data, personalised ads from your history, the shopping assistant, the sidebar, feature recommendations and the desktop shortcut it puts back after every update.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Edge shows "Managed by your organization" in its menu while this is on, and these settings are greyed out inside Edge.',
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'DiagnosticData', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'PersonalizationReportingEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'EdgeShoppingAssistantEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'HubsSidebarEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'ShowRecommendationsEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\EdgeUpdate', name: 'CreateDesktopShortcutDefault', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.chrome',
+    category: 'privacy',
+    title: 'Stop Chrome running in the background',
+    description: 'Stops Google Chrome from staying in memory after you close its last window, where its extensions and notifications keep running while you play.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Chrome shows "Managed by your organization" in its menu while this is on. Web apps and extensions that need Chrome running all the time stop when you close it.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Google\\Chrome', name: 'BackgroundModeEnabled', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.sync',
+    category: 'privacy',
+    title: 'Turn off settings sync',
+    description: 'Stops Windows from uploading your settings, passwords, themes and app list to your Microsoft account and pulling them down to other PCs.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Your settings no longer follow you to another PC, and a reinstall of Windows does not bring them back from the cloud.',
+    reg: [
+      { path: `${POL}\\SettingSync`, name: 'DisableSettingSync', kind: 'DWord', value: 2 },
+      { path: `${POL}\\SettingSync`, name: 'DisableSettingSyncUserOverride', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.experiments',
+    category: 'privacy',
+    title: 'Turn off Windows experiments',
+    description: 'Stops Microsoft from switching features and settings on this PC on and off remotely to test them, so the PC behaves the same from one day to the next.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device\\System', name: 'AllowExperimentation', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.recent',
+    category: 'privacy',
+    title: 'Stop tracking recent files',
+    description: 'Stops Windows from recording every file and folder you open for the Recent list, Start recommendations and jump lists.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Recent files in File Explorer, Start and the right-click menus of taskbar icons stay empty while this is on.',
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'Start_TrackDocs', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer', name: 'ShowRecent', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer', name: 'ShowFrequent', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'privacy.ai',
+    category: 'privacy',
+    title: 'Turn off AI extras in Windows apps',
+    description: 'Turns off Click to Do, the image generator and generative fill in Paint, and the AI rewrite features in Notepad, which load cloud components and sign-in prompts into apps that used to open instantly.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\WindowsAI`, name: 'DisableClickToDo', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint', name: 'DisableCocreator', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint', name: 'DisableImageCreator', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint', name: 'DisableGenerativeFill', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\WindowsNotepad', name: 'DisableAIFeatures', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.findmydevice',
+    category: 'privacy',
+    title: 'Turn off Find my device',
+    description: 'Stops Windows from regularly reporting where this PC is to your Microsoft account.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'You can no longer locate or lock this PC from account.microsoft.com if it is lost or stolen.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\FindMyDevice', name: 'AllowFindMyDevice', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'visuals.snapbar',
+    category: 'visuals',
+    title: 'Turn off snap layout pop-ups',
+    description: 'Removes the layout bar that drops down when you drag a window to the top of the screen, and the one on the maximize button. Dragging a windowed game no longer triggers it. Snapping with Win + arrow keys still works.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'EnableSnapBar', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced', name: 'EnableSnapAssistFlyout', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'visuals.hover',
+    category: 'visuals',
+    title: 'Instant tooltips and taskbar previews',
+    description: 'Cuts the time you have to hold the pointer still before tooltips and taskbar previews appear from 400 ms to 20 ms. Takes effect when you next sign in.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKCU\\Control Panel\\Mouse', name: 'MouseHoverTime', kind: 'String', value: '20', def: '400' }]
+  },
+  {
+    id: 'visuals.autoplay',
+    category: 'visuals',
+    title: 'Turn off AutoPlay',
+    description: 'Stops Windows from popping up a window or opening an app when you plug in a USB drive, phone or controller, which pulls you out of a fullscreen game.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers', name: 'DisableAutoplay', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'updates.msrt',
+    category: 'updates',
+    title: 'Skip the monthly malware removal scan',
+    description: 'Stops Windows Update from delivering the Malicious Software Removal Tool, which runs a full background scan every month on top of your antivirus.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'The tool is a second opinion that removes a short list of widespread malware. Your antivirus keeps running; only this extra monthly scan stops.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\MRT', name: 'DontOfferThroughWUAU', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'updates.driversearch',
+    category: 'updates',
+    title: 'Do not fetch drivers when you plug something in',
+    description: 'Stops Windows from searching Windows Update for a driver each time a new device is connected, so it uses the drivers you installed instead of downloading its own mid-session.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'A new device with no driver on this PC stays unrecognised until you install its driver yourself.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\DriverSearching', name: 'SearchOrderConfig', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'security.zone',
+    category: 'security',
+    title: 'Stop marking downloaded files',
+    description: 'Stops Windows from tagging files with where they were downloaded from. Removes the "Open File - Security Warning" box, the Unblock tick in Properties, and the blocks that tag puts on downloaded mods, scripts and tools.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: false,
+    warning:
+      'That tag is how Windows, SmartScreen and Office know a file came from the internet. Without it, a downloaded program runs with no warning at all, downloaded Office files open with macros able to run, and scripts from the web are treated like ones you wrote. It is one of the main things standing between a bad download and your PC.',
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Attachments', name: 'SaveZoneInformation', kind: 'DWord', value: 1 }]
+  },
+
   /* ============================== DEBLOAT ============================== */
   {
     id: 'debloat.appraiser',

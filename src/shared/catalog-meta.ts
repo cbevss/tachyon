@@ -17,6 +17,13 @@ export const CATEGORIES: CategoryInfo[] = [
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [
+  'input.narrator',
+  'input.printscreen',
+  'net.negcache',
+  'privacy.inventory',
+  'privacy.experiments',
+  'privacy.ai',
+  'visuals.autoplay',
   'input.ducking',
   'memory.longpaths',
   'privacy.ads',
@@ -73,6 +80,11 @@ export const RECOMMENDED = [
 
 const COMPETITIVE = [
   ...RECOMMENDED,
+  'power.waketimers',
+  'net.llmnr',
+  'net.hotspot',
+  'services.troubleshoot',
+  'visuals.snapbar',
   'power.boost',
   'power.epp',
   'power.disk',
@@ -126,6 +138,9 @@ export const DEBLOAT_TWEAKS = [
   'services.extras',
   'debloat.phonelink',
   'debloat.cortana',
+  'privacy.ai',
+  'privacy.edgedata',
+  'privacy.inventory',
   'privacy.ads',
   'net.do',
   'updates.store'
