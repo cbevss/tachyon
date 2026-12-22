@@ -143,6 +143,13 @@ function currentPlanSetting(sub: string, setting: string, value: number, def: nu
 
 const CV = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion'
 const WU_POL = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate'
+const EXPLORER_ADV = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced'
+const SHELL_BLOCKED = 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Shell Extensions\\Blocked'
+const TCPIP = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters'
+const NETBT = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\NetBT\\Parameters\\Interfaces'
+const BRAVE_POL = 'HKLM\\SOFTWARE\\Policies\\BraveSoftware\\Brave'
+const CHROME_POL = 'HKLM\\SOFTWARE\\Policies\\Google\\Chrome'
+const EDGE_POL = 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge'
 const WU_UX = 'HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'
 const PAUSE_VALUES = ['PauseUpdatesStartTime', 'PauseUpdatesExpiryTime', 'PauseFeatureUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesStartTime', 'PauseQualityUpdatesEndTime']
 /** Scheduled tasks 'debloat.tasks' switches off, as [folder, name]. Missing ones are skipped. */
@@ -3122,6 +3129,846 @@ export const TWEAKS: TweakDef[] = [
           if ($old.Count -gt 0 -and [string]$old[0].value -ne [string]$State.version) {
             foreach ($i in @($State.items)) { if ($i.had) { Write-Reg '${WU_POL}' ([string]$i.name) $(if ("$($i.kind)" -eq 'DWord') { 'DWord' } else { 'String' }) $(if ("$($i.kind)" -eq 'DWord') { [int]$i.value } else { [string]$i.value }) } }
           }
+        }`
+    }
+  },
+
+  /* ============================== ADDED IN 2.0 ============================== */
+  {
+    id: 'power.display',
+    category: 'power',
+    title: 'Never turn the screen off',
+    description: 'Keeps the screen on while the PC is plugged in, on your current power plan, so it does not go dark during a long cutscene, a download or while you watch a stream with a controller.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('7516b95f-f776-4464-8c53-06167f40cc99', '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e'),
+    script: currentPlanSetting('7516b95f-f776-4464-8c53-06167f40cc99', '3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e', 0, 600)
+  },
+  {
+    id: 'power.standbynet',
+    category: 'power',
+    title: 'No network activity while asleep',
+    description: 'On PCs that use modern standby, stops Windows staying connected while asleep to sync mail and fetch updates. The PC stays cooler in a bag and loses less battery overnight.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\f15576e8-98b7-4186-b944-eafa664402d9', name: 'ACSettingIndex', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Power\\PowerSettings\\f15576e8-98b7-4186-b944-eafa664402d9', name: 'DCSettingIndex', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'power.energy',
+    category: 'power',
+    title: 'Stop energy use estimation',
+    description: 'Stops Windows measuring how much power each app uses for the battery report and Task Manager’s power column. A small amount of background bookkeeping that a desktop never needs.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power', name: 'EnergyEstimationEnabled', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'power.s3',
+    category: 'power',
+    title: 'Use classic sleep instead of modern standby',
+    description: 'Tells Windows to use the older, deeper sleep state instead of modern standby, which keeps parts of the PC awake and is known for draining batteries and heating laptops in bags.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Only works when the PC’s firmware still offers classic sleep. On PCs that do not, Sleep can disappear from the power menu until you turn this off and restart.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power', name: 'PlatformAoAcOverride', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'power.wakedevices',
+    category: 'power',
+    title: 'Stop devices waking the PC',
+    description: 'Stops the mouse, keyboard, network adapter and other devices from waking a sleeping PC, which is the usual cause of a PC that turns itself on in the night.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    inherent: true,
+    warning: 'A sleeping PC no longer wakes when you move the mouse or press a key. Press the power button instead.',
+    script: {
+      check: String.raw`return (@(Get-WakeArmed).Count -eq 0)`,
+      apply: String.raw`
+        $armed = @(Get-WakeArmed)
+        foreach ($d in $armed) { & powercfg.exe /devicedisablewake "$d" 2>$null | Out-Null }
+        return @{ devices = $armed }`,
+      revert: String.raw`
+        if ($null -ne $State -and $State.devices) {
+          foreach ($d in @($State.devices)) { & powercfg.exe /deviceenablewake "$d" 2>$null | Out-Null }
+        }`
+    }
+  },
+  {
+    id: 'latency.lazymode',
+    category: 'latency',
+    title: 'Keep the multimedia scheduler alert',
+    description: 'Stops the service that prioritizes game and audio threads from dropping into its slower idle mode between bursts of work. A long-standing tweak in the competitive scene; the effect is small and not everyone can measure one.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: MM, name: 'NoLazyMode', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'latency.timers',
+    category: 'latency',
+    title: 'Spread timers across all cores',
+    description: 'Lets each processor core handle its own timers instead of funnelling them through one core, which can smooth frame pacing on processors with many cores.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'This is an undocumented kernel setting. If games stutter more after a restart, turn it off.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel', name: 'DistributeTimers', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'latency.csrss',
+    category: 'latency',
+    title: 'Raise the priority of the input process',
+    description: 'Runs the Windows process that delivers mouse and keyboard input to games at high processor and disk priority, so a busy system does not delay it.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Changes how Windows schedules one of its own core processes. It is widely used, but turn it off if the PC feels less stable.',
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\csrss.exe\\PerfOptions', name: 'CpuPriorityClass', kind: 'DWord', value: 4 },
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\csrss.exe\\PerfOptions', name: 'IoPriority', kind: 'DWord', value: 3 }
+    ]
+  },
+  {
+    id: 'graphics.gpuenergy',
+    category: 'graphics',
+    title: 'Turn off the GPU energy driver',
+    description: 'Stops the driver that samples how much power the graphics card draws for each app. It runs all the time and only feeds the power columns in Task Manager.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Task Manager no longer shows GPU power use per app.',
+    applicable: String.raw`return ($null -ne (Get-SvcStart 'GpuEnergyDrv'))`,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\GpuEnergyDrv', name: 'Start', kind: 'DWord', value: 4, def: 2 }]
+  },
+  {
+    id: 'input.numlock',
+    category: 'input',
+    title: 'Num Lock on at startup',
+    description: 'Turns Num Lock on when Windows starts, at the sign-in screen and after you sign in, so the number pad types numbers straight away.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Control Panel\\Keyboard', name: 'InitialKeyboardIndicators', kind: 'String', value: '2' },
+      { path: 'HKU\\.DEFAULT\\Control Panel\\Keyboard', name: 'InitialKeyboardIndicators', kind: 'String', value: '2147483650', def: '2147483648' }
+    ]
+  },
+  {
+    id: 'input.edgeswipe',
+    category: 'input',
+    title: 'Turn off screen edge swipes',
+    description: 'On touchscreens, stops a swipe from the edge of the screen opening widgets or notifications over a game.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\EdgeUI`, name: 'AllowEdgeSwipe', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'input.officekey',
+    category: 'input',
+    title: 'Stop the Office shortcut',
+    description: 'Stops Ctrl+Alt+Shift+Win, a combination that is easy to hit in a game, from opening the Microsoft 365 app or its website.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Classes\\ms-officeapp\\Shell\\Open\\Command', name: '', kind: 'String', value: 'rundll32' }]
+  },
+  {
+    id: 'input.f1help',
+    category: 'input',
+    title: 'Stop F1 opening Windows help',
+    description: 'Stops the F1 key opening a browser window with Windows help when a game or the desktop does not handle the key itself.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Classes\\TypeLib\\{8cec5860-07a1-11d9-b15e-000d56bfe6ee}\\1.0\\0\\win32', name: '', kind: 'String', value: '' },
+      { path: 'HKCU\\Software\\Classes\\TypeLib\\{8cec5860-07a1-11d9-b15e-000d56bfe6ee}\\1.0\\0\\win64', name: '', kind: 'String', value: '' }
+    ]
+  },
+  {
+    id: 'net.ttl',
+    category: 'network',
+    title: 'Standard packet lifetime',
+    description: 'Sets how many network hops a packet may cross to 64, the value most of the internet uses, instead of the Windows default of 128.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: TCPIP, name: 'DefaultTTL', kind: 'DWord', value: 64 }]
+  },
+  {
+    id: 'net.hostprio',
+    category: 'network',
+    title: 'Faster name lookups',
+    description: 'Raises the priority Windows gives to looking up server names, so the local cache, the hosts file and DNS are asked ahead of slower legacy methods.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\ServiceProvider', name: 'LocalPriority', kind: 'DWord', value: 4, def: 499 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\ServiceProvider', name: 'HostsPriority', kind: 'DWord', value: 5, def: 500 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\ServiceProvider', name: 'DnsPriority', kind: 'DWord', value: 6, def: 2000 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\ServiceProvider', name: 'NetbtPriority', kind: 'DWord', value: 7, def: 2001 }
+    ]
+  },
+  {
+    id: 'net.netbios',
+    category: 'network',
+    title: 'Turn off NetBIOS',
+    description: 'Turns off an old way of finding other computers by name on every network adapter. It adds broadcast chatter and a lookup delay, and modern networks do not need it.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Very old PCs, network drives and printers that can only be found by NetBIOS name stop showing up.',
+    script: {
+      check: String.raw`
+        $keys = @(Get-SubKeyNames '${NETBT}' | Where-Object { $_ -like 'Tcpip_*' })
+        if ($keys.Count -eq 0) { return $false }
+        foreach ($k in $keys) { if (-not (Test-RegEq "${NETBT}\$k" 'NetbiosOptions' 2)) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($k in @(Get-SubKeyNames '${NETBT}' | Where-Object { $_ -like 'Tcpip_*' })) {
+          $r = Read-Reg "${NETBT}\$k" 'NetbiosOptions'
+          $saved += @{ key = $k; had = [bool]$r.exists; value = $(if ($r.exists) { [int]$r.value } else { 0 }) }
+          Write-Reg "${NETBT}\$k" 'NetbiosOptions' 'DWord' 2
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $old = @{}
+        if ($null -ne $State -and $State.items) { foreach ($i in @($State.items)) { $old[[string]$i.key] = [int]$i.value } }
+        foreach ($k in @(Get-SubKeyNames '${NETBT}' | Where-Object { $_ -like 'Tcpip_*' })) {
+          $to = 0
+          if ($old.ContainsKey($k) -and $old[$k] -ne 2) { $to = $old[$k] }
+          Write-Reg "${NETBT}\$k" 'NetbiosOptions' 'DWord' $to
+        }`
+    }
+  },
+  {
+    id: 'net.mdns',
+    category: 'network',
+    title: 'Turn off local device discovery broadcasts',
+    description: 'Stops Windows sending and answering mDNS broadcasts, the chatter devices use to find each other on your home network.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Casting to a TV, some wireless printers and other devices found automatically on your network can stop showing up.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters', name: 'EnableMDNS', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'net.doh',
+    category: 'network',
+    title: 'Encrypt DNS lookups',
+    description: 'Tells Windows to encrypt the lookups that turn server names into addresses whenever your DNS provider supports it, such as Cloudflare or Google. Your internet provider can no longer read or tamper with them.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Dnscache\\Parameters', name: 'EnableAutoDoh', kind: 'DWord', value: 2 }]
+  },
+  {
+    id: 'net.maxconn',
+    category: 'network',
+    title: 'More downloads at once per server',
+    description: 'Raises the number of connections Windows allows to one server from 2–6 to 10. Launchers and updaters built on the Windows web components can fetch more files in parallel.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', name: 'MaxConnectionsPerServer', kind: 'DWord', value: 10 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings', name: 'MaxConnectionsPer1_0Server', kind: 'DWord', value: 10 }
+    ]
+  },
+  {
+    id: 'memory.explorerpreload',
+    category: 'memory',
+    title: 'Stop File Explorer preloading',
+    description: 'Stops newer versions of Windows keeping File Explorer loaded in memory from startup just so its first window opens a little sooner.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: EXPLORER_ADV, name: 'ShouldPrelaunchFileExplorer', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'memory.appsarchive',
+    category: 'memory',
+    title: 'Stop Windows archiving unused apps',
+    description: 'Stops Windows removing most of a Store app or game you have not opened for a while to save space, which forces a download the next time you start it.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\Appx`, name: 'AllowAutomaticAppArchiving', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'memory.sysrestore',
+    category: 'memory',
+    title: 'Turn off System Restore',
+    description: 'Stops Windows creating restore points, which take disk space and cause a burst of disk activity when drivers and updates install.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'You can no longer roll Windows back to an earlier restore point if a driver or update goes wrong. Tachyon can still undo its own changes.',
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\SystemRestore', name: 'DisableSR', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\SystemRestore', name: 'DisableConfig', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'memory.autoencrypt',
+    category: 'memory',
+    title: 'Stop Windows encrypting drives on its own',
+    description: 'Stops Windows switching on device encryption by itself when you sign in with a Microsoft account. Encryption can slow an SSD noticeably. Drives that are already encrypted stay as they are.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Without encryption, someone who takes the drive out of a lost or stolen PC can read your files. Think twice on a laptop.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\BitLocker', name: 'PreventDeviceEncryption', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'memory.swapfile',
+    category: 'memory',
+    title: 'Turn off the app swap file',
+    description: 'Removes the second, smaller paging file Windows keeps only for suspended Store apps. Frees a little disk space and stops that file being written to.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Store apps that are suspended in the background stay in memory instead of being written to disk, so they use a little more RAM.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management', name: 'SwapfileControl', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'services.upnp',
+    category: 'services',
+    title: 'Turn off UPnP device discovery',
+    description: 'Disables the two services that look for UPnP devices such as media servers and smart TVs on your network.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Windows features that open router ports through UPnP, including Xbox party chat and some game hosting, can stop working. Network devices may disappear from File Explorer.',
+    services: [
+      { name: 'SSDPSRV', start: 4, def: 3 },
+      { name: 'upnphost', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.discovery',
+    category: 'services',
+    title: 'Turn off network discovery services',
+    description: 'Disables the services that announce this PC to other computers and look for shared PCs, printers and connected devices on your network.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Other PCs no longer see this one under Network, and this PC no longer finds theirs. Typing an address still works.',
+    services: [
+      { name: 'FDResPub', start: 4, def: 3 },
+      { name: 'fdPHost', start: 4, def: 3 },
+      { name: 'NcdAutoSetup', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.webclient',
+    category: 'services',
+    title: 'Turn off web folder and NetBIOS helper services',
+    description: 'Disables the service that lets Windows open web addresses as if they were folders, and the helper for NetBIOS name lookups. Neither is used by games.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'WebDAV drives, such as some cloud storage and SharePoint mapped as a drive letter, stop working.',
+    services: [
+      { name: 'WebClient', start: 4, def: 3 },
+      { name: 'lmhosts', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.aifabric',
+    category: 'services',
+    title: 'Stop the Windows AI service starting with the PC',
+    description: 'Changes the Windows AI Fabric service from starting with Windows to starting only when something asks for it.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: String.raw`return ($null -ne (Get-SvcStart 'WSAIFabricSvc'))`,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\WSAIFabricSvc', name: 'Start', kind: 'DWord', value: 3, def: 2 }]
+  },
+  {
+    id: 'privacy.brave',
+    category: 'privacy',
+    title: 'Quiet Brave',
+    description: 'Turns off the extras Brave adds to the browser: Rewards, Wallet, VPN prompts, Leo AI, Talk and News.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: BRAVE_POL, name: 'BraveRewardsDisabled', kind: 'DWord', value: 1 },
+      { path: BRAVE_POL, name: 'BraveWalletDisabled', kind: 'DWord', value: 1 },
+      { path: BRAVE_POL, name: 'BraveVPNDisabled', kind: 'DWord', value: 1 },
+      { path: BRAVE_POL, name: 'BraveAIChatEnabled', kind: 'DWord', value: 0 },
+      { path: BRAVE_POL, name: 'BraveTalkDisabled', kind: 'DWord', value: 1 },
+      { path: BRAVE_POL, name: 'BraveNewsDisabled', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.chromeai',
+    category: 'privacy',
+    title: 'Turn off AI features in Chrome',
+    description: 'Turns off Gemini, Help me write, AI history search, tab compare and AI themes in Chrome, and stops Chrome downloading its on-device AI model, which takes several gigabytes of disk.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    warning: 'Chrome shows “Managed by your organization” in its menu, because this uses Chrome’s policy settings.',
+    reg: [
+      { path: CHROME_POL, name: 'GenAILocalFoundationalModelSettings', kind: 'DWord', value: 1 },
+      { path: CHROME_POL, name: 'GeminiSettings', kind: 'DWord', value: 1 },
+      { path: CHROME_POL, name: 'AIModeSettings', kind: 'DWord', value: 1 },
+      { path: CHROME_POL, name: 'HelpMeWriteSettings', kind: 'DWord', value: 2 },
+      { path: CHROME_POL, name: 'HistorySearchSettings', kind: 'DWord', value: 2 },
+      { path: CHROME_POL, name: 'TabCompareSettings', kind: 'DWord', value: 2 },
+      { path: CHROME_POL, name: 'CreateThemesSettings', kind: 'DWord', value: 2 },
+      { path: CHROME_POL, name: 'DevToolsGenAiSettings', kind: 'DWord', value: 2 }
+    ]
+  },
+  {
+    id: 'privacy.edgeai',
+    category: 'privacy',
+    title: 'Turn off AI features in Edge',
+    description: 'Stops Copilot in Edge reading the page you are on, and turns off AI history search, the inline writing helper, AI themes and Edge’s on-device AI model download.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: EDGE_POL, name: 'CopilotPageContext', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'CopilotCDPPageContext', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'EdgeHistoryAISearchEnabled', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'ComposeInlineEnabled', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'GenAILocalFoundationalModelSettings', kind: 'DWord', value: 1 },
+      { path: EDGE_POL, name: 'NewTabPageBingChatEnabled', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'BuiltInAIAPIsEnabled', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'AIGenThemesEnabled', kind: 'DWord', value: 0 },
+      { path: EDGE_POL, name: 'ShareBrowsingHistoryWithCopilotSearchAllowed', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.lockcamera',
+    category: 'privacy',
+    title: 'No camera on the lock screen',
+    description: 'Stops the camera being opened from the lock screen before anyone has signed in.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\Personalization`, name: 'NoLockScreenCamera', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'privacy.appaccess',
+    category: 'privacy',
+    title: 'Stop Store apps reading contacts, calendar and messages',
+    description: 'Blocks Store apps from reading your account details, contacts, calendar, call history, email, text messages and tasks. Programs you install from the web, including games and launchers, are not affected.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Store apps that need this information, such as Outlook, Calendar, People and Phone Link, stop working properly.',
+    reg: [
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessAccountInfo', kind: 'DWord', value: 2 },
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessContacts', kind: 'DWord', value: 2 },
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessCalendar', kind: 'DWord', value: 2 },
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessCallHistory', kind: 'DWord', value: 2 },
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessEmail', kind: 'DWord', value: 2 },
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessMessaging', kind: 'DWord', value: 2 },
+      { path: `${POL}\\AppPrivacy`, name: 'LetAppsAccessTasks', kind: 'DWord', value: 2 }
+    ]
+  },
+  {
+    id: 'privacy.ink',
+    category: 'privacy',
+    title: 'Turn off Windows Ink Workspace',
+    description: 'Turns off the pen workspace and its suggested apps. Only useful on PCs with a pen, where it also runs in the background.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\WindowsInkWorkspace', name: 'AllowWindowsInkWorkspace', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.mediadrm',
+    category: 'privacy',
+    title: 'Stop media licence checks online',
+    description: 'Stops Windows Media contacting Microsoft to fetch licences for protected music and video files, which identifies your PC each time.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Old protected Windows Media files that need a new licence will not play.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\WMDRM', name: 'DisableOnline', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'privacy.resume',
+    category: 'privacy',
+    title: 'Turn off resume from your phone',
+    description: 'Stops Windows offering to continue on this PC what you were doing on your phone, which keeps a connection to your Microsoft account running.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CrossDeviceResume\\Configuration', name: 'IsResumeAllowed', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.promos',
+    category: 'privacy',
+    title: 'Stop backup reminders and promoted apps',
+    description: 'Stops the reminders to back up to OneDrive, the promoted apps in the Share window, the Get Started app after updates and the suggested websites in Start.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.BackupReminder', name: 'Enabled', kind: 'DWord', value: 0 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\CDP', name: 'EnablePromotionalAppsForShare', kind: 'DWord', value: 0 },
+      { path: `${POL}\\CloudContent`, name: 'DisableGetStarted', kind: 'DWord', value: 1 },
+      { path: `${POL}\\Explorer`, name: 'HideRecommendedPersonalizedSites', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.spotlight',
+    category: 'privacy',
+    title: 'No Windows Spotlight on the desktop',
+    description: 'Stops Windows downloading a new desktop picture from Microsoft each day and removes the “Learn about this picture” icon from the desktop.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Policies\\Microsoft\\Windows\\CloudContent', name: 'DisableSpotlightCollectionOnDesktop', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.alttab',
+    category: 'visuals',
+    title: 'Alt+Tab shows windows only',
+    description: 'Stops Alt+Tab listing every browser tab as if it were a window, so switching out of a game and back takes fewer presses.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: EXPLORER_ADV, name: 'MultiTaskingAltTabFilter', kind: 'DWord', value: 3 }]
+  },
+  {
+    id: 'visuals.lastactive',
+    category: 'visuals',
+    title: 'Taskbar click opens the last window',
+    description: 'When an app has several windows, clicking its taskbar button goes straight to the one you used last instead of showing a row of previews to pick from.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: EXPLORER_ADV, name: 'LastActiveClick', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.combine',
+    category: 'visuals',
+    title: 'Never combine taskbar buttons',
+    description: 'Gives every window its own labelled button on the taskbar, on every screen, instead of stacking them behind one icon.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: EXPLORER_ADV, name: 'TaskbarGlomLevel', kind: 'DWord', value: 2, def: 0 },
+      { path: EXPLORER_ADV, name: 'MMTaskbarGlomLevel', kind: 'DWord', value: 2, def: 0 }
+    ]
+  },
+  {
+    id: 'visuals.taskbarleft',
+    category: 'visuals',
+    title: 'Start button on the left',
+    description: 'Moves Start and the taskbar icons to the left corner, where a throw of the mouse always finds them.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: EXPLORER_ADV, name: 'TaskbarAl', kind: 'DWord', value: 0, def: 1 }]
+  },
+  {
+    id: 'visuals.darkmode',
+    category: 'visuals',
+    title: 'Dark mode',
+    description: 'Switches Windows and apps to their dark colours. Easier on the eyes at night and it uses less power on OLED screens.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', name: 'AppsUseLightTheme', kind: 'DWord', value: 0, def: 1 },
+      { path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize', name: 'SystemUsesLightTheme', kind: 'DWord', value: 0, def: 1 }
+    ]
+  },
+  {
+    id: 'visuals.hidden',
+    category: 'visuals',
+    title: 'Show hidden files',
+    description: 'Shows hidden files and folders in File Explorer, such as AppData, where most games keep their saves and settings.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: EXPLORER_ADV, name: 'Hidden', kind: 'DWord', value: 1, def: 2 }]
+  },
+  {
+    id: 'visuals.settingshome',
+    category: 'visuals',
+    title: 'Hide the Settings home page',
+    description: 'Removes the Home page from Settings, which mostly shows Microsoft account and subscription offers, so Settings opens on System.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', name: 'SettingsPageVisibility', kind: 'String', value: 'hide:home' }]
+  },
+  {
+    id: 'visuals.verbose',
+    category: 'visuals',
+    title: 'Show what Windows is doing at startup and shutdown',
+    description: 'Replaces the plain “Please wait” with the step Windows is on while it starts, shuts down or signs you in, so a slow start shows what is holding it up.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System', name: 'VerboseStatus', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.bsod',
+    category: 'visuals',
+    title: 'Show technical details on crash screens',
+    description: 'Makes a blue or black crash screen show the error parameters instead of a sad face, which helps to work out whether a driver, memory or a game’s anti-cheat caused it.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl', name: 'DisplayParameters', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl', name: 'DisableEmoticon', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'visuals.wallpaper',
+    category: 'visuals',
+    title: 'Full-quality desktop wallpaper',
+    description: 'Stops Windows compressing a JPEG wallpaper when you set it, which leaves visible blockiness on large and high-resolution screens.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Control Panel\\Desktop', name: 'JPEGImportQuality', kind: 'DWord', value: 100 }]
+  },
+  {
+    id: 'visuals.shortcutsuffix',
+    category: 'visuals',
+    title: 'No “- Shortcut” on new shortcuts',
+    description: 'Stops Windows adding “- Shortcut” to the name of every shortcut you create.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\NamingTemplates', name: 'ShortcutNameTemplate', kind: 'String', value: '"%s.lnk"' }]
+  },
+  {
+    id: 'visuals.compact',
+    category: 'visuals',
+    title: 'Compact File Explorer rows',
+    description: 'Removes the extra padding between files in File Explorer so more of a folder fits on screen.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: EXPLORER_ADV, name: 'UseCompactMode', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.networknav',
+    category: 'visuals',
+    title: 'Hide Network in File Explorer',
+    description: 'Removes Network from the side pane of File Explorer, which also stops Explorer pausing to look for other computers when you scroll past it.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Classes\\CLSID\\{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}', name: 'System.IsPinnedToNameSpaceTree', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'visuals.nosnap',
+    category: 'visuals',
+    title: 'Turn off window snapping',
+    description: 'Stops windows resizing themselves when dragged to a screen edge, which gets in the way when you move a windowed game between monitors.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Control Panel\\Desktop', name: 'WindowArrangementActive', kind: 'String', value: '0', def: '1' }]
+  },
+  {
+    id: 'visuals.scrollbars',
+    category: 'visuals',
+    title: 'Always show scrollbars',
+    description: 'Keeps scrollbars at full width in Settings and Store apps instead of shrinking them to a thin line until the mouse is over them.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Control Panel\\Accessibility', name: 'DynamicScrollbars', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'visuals.thumbsdb',
+    category: 'visuals',
+    title: 'No thumbnail files on network folders',
+    description: 'Stops File Explorer writing hidden Thumbs.db files into folders on a NAS or another PC, which slows browsing them and stops folders being deleted.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer', name: 'DisableThumbsDBOnNetworkFolders', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'visuals.thumbkeep',
+    category: 'visuals',
+    title: 'Keep the thumbnail cache',
+    description: 'Stops Windows’ automatic cleanup throwing away the thumbnail cache, so folders full of screenshots and clips do not have to rebuild every preview.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VolumeCaches\\Thumbnail Cache', name: 'Autorun', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'visuals.ctxshare',
+    category: 'visuals',
+    title: 'Right-click menu without sharing entries',
+    description: 'Removes “Give access to”, “Share”, “Cast to Device” and “Include in library” from the right-click menu. Takes effect after you sign out or restart File Explorer.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: SHELL_BLOCKED, name: '{f81e9010-6ea4-11ce-a7ff-00aa003ca9f6}', kind: 'String', value: '' },
+      { path: SHELL_BLOCKED, name: '{e2bf9676-5f8f-435c-97eb-11607a5bedf7}', kind: 'String', value: '' },
+      { path: SHELL_BLOCKED, name: '{7AD84985-87B4-4a16-BE58-8B72A5B390F7}', kind: 'String', value: '' },
+      { path: SHELL_BLOCKED, name: '{3dad6c5d-2167-4cae-9914-f99e41c12cfa}', kind: 'String', value: '' }
+    ]
+  },
+  {
+    id: 'visuals.ctxlegacy',
+    category: 'visuals',
+    title: 'Right-click menu without old extras',
+    description: 'Removes “Restore previous versions” and “Troubleshoot compatibility” from the right-click menu. Takes effect after you sign out or restart File Explorer.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: SHELL_BLOCKED, name: '{596AB062-B4D2-4215-9F74-E9109B0A8153}', kind: 'String', value: '' },
+      { path: SHELL_BLOCKED, name: '{1d27f844-3a1f-4410-85ac-14651078412d}', kind: 'String', value: '' }
+    ]
+  },
+  {
+    id: 'updates.asap',
+    category: 'updates',
+    title: 'Do not get updates before everyone else',
+    description: 'Turns off “Get the latest updates as soon as they’re available”, which puts your PC first in line for new features that are still being rolled out.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: WU_UX, name: 'IsContinuousInnovationOptedIn', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'updates.activehours',
+    category: 'updates',
+    title: 'No update restarts from 9 in the morning to 3 at night',
+    description: 'Sets the hours in which Windows may not restart for an update to the longest range it allows, 9:00 to 3:00, so a restart cannot land in an evening session.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: WU_POL, name: 'SetActiveHours', kind: 'DWord', value: 1 },
+      { path: WU_POL, name: 'ActiveHoursStart', kind: 'DWord', value: 9 },
+      { path: WU_POL, name: 'ActiveHoursEnd', kind: 'DWord', value: 3 }
+    ]
+  },
+  {
+    id: 'latency.defenderscan',
+    category: 'latency',
+    title: 'Limit how much CPU antivirus scans use',
+    description: 'Halves the share of the processor a scheduled Microsoft Defender scan may use, to 25%, and runs those scans at low priority so one that starts mid-game is harder to notice.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Scheduled scans take longer to finish. Real-time protection is not changed. Has no effect while another antivirus is in charge.',
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Scan', name: 'AvgCPULoadFactor', kind: 'DWord', value: 25 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows Defender\\Scan', name: 'LowCpuPriority', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'debloat.chat',
+    category: 'debloat',
+    title: 'Remove the Chat icon',
+    description: 'Removes the Teams Chat icon from the taskbar and stops Windows putting it back.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\Windows Chat`, name: 'ChatIcon', kind: 'DWord', value: 3 }]
+  },
+  {
+    id: 'debloat.newoutlook',
+    category: 'debloat',
+    title: 'Stop the switch to the new Outlook',
+    description: 'Stops classic Outlook moving you to the new Outlook app on its own and hides the “Try the new Outlook” switch.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\Outlook\\Preferences', name: 'NewOutlookMigrationUserSetting', kind: 'DWord', value: 0 },
+      { path: 'HKCU\\Software\\Microsoft\\Office\\16.0\\Outlook\\Options\\General', name: 'HideNewOutlookToggle', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'debloat.storeopen',
+    category: 'debloat',
+    title: 'No “Look for an app in the Store”',
+    description: 'Removes the Store suggestion from the window that asks which app should open a file.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: `${POL}\\Explorer`, name: 'NoUseStoreOpenWith', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'debloat.coinstallers',
+    category: 'debloat',
+    title: 'Stop devices installing their own apps',
+    description: 'Stops a mouse, keyboard or headset from making Windows download and install the maker’s software, such as Razer Synapse or Armoury Crate, the moment you plug it in.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'You have to download a device’s software yourself if you want its lighting or button settings.',
+    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Device Installer', name: 'DisableCoInstallers', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'debloat.pca',
+    category: 'debloat',
+    title: 'Turn off the Program Compatibility Assistant',
+    description: 'Stops Windows watching every program you start for known compatibility problems and popping up afterwards to ask whether it ran correctly.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Windows no longer suggests compatibility settings for old games that fail to start.',
+    reg: [{ path: `${POL}\\AppCompat`, name: 'DisablePCA', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'debloat.autologgers',
+    category: 'debloat',
+    title: 'Stop background trace recordings',
+    description: 'Stops several diagnostic recordings Windows starts at every boot and keeps writing to disk: quality metrics, boot tracing, first-run setup, mobile network and network tracing.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Microsoft support tools have less to go on if you ask them to diagnose a problem with startup or networking.',
+    applicable: String.raw`return (@(Get-AutologgerKeys).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $keys = @(Get-AutologgerKeys)
+        if ($keys.Count -eq 0) { return $false }
+        foreach ($k in $keys) { if (-not (Test-RegEq $k 'Start' 0)) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @(); $done = 0
+        foreach ($k in @(Get-AutologgerKeys)) {
+          $r = Read-Reg $k 'Start'
+          try { Write-Reg $k 'Start' 'DWord' 0; $done++; $saved += @{ key = $k; value = [int]$r.value } } catch { }
+        }
+        if ($done -eq 0) { throw 'Windows did not allow any of the recordings to be changed' }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $old = @{}
+        if ($null -ne $State -and $State.items) { foreach ($i in @($State.items)) { $old[[string]$i.key] = [int]$i.value } }
+        foreach ($k in @(Get-AutologgerKeys)) {
+          $to = 1
+          if ($old.ContainsKey($k) -and $old[$k] -ne 0) { $to = $old[$k] }
+          try { Write-Reg $k 'Start' 'DWord' $to } catch { }
         }`
     }
   },

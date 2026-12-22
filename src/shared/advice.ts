@@ -81,6 +81,9 @@ const AVOID: Record<string, Rule[]> = {
   'services.geo': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need the location service.'],
   'services.hello': [(s) => s.isLaptop && 'This is a laptop. Most have a fingerprint reader or a Windows Hello camera, which this turns off.'],
   'services.iphelper': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox party chat and multiplayer connect players through the tunnels this service runs.'],
+  'services.upnp': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox party chat and multiplayer use UPnP to open ports on your router.'],
+  'memory.autoencrypt': [(s) => s.isLaptop && 'This is a laptop. Drive encryption is what keeps your files private if it is lost or stolen.'],
+  'power.wakedevices': [(s) => s.isLaptop && 'This is a laptop. With this on, opening the lid or pressing the power button is the only way to wake it.'],
   'services.hyperv': [(s) => s.virtualMachine && 'This Windows runs inside a virtual machine, which needs these services to talk to its host.'],
   'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
 }

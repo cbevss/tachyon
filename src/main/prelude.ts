@@ -336,6 +336,22 @@ function Get-StorPortKeys {
   }
 }
 
+# Devices that may wake the PC now. Read against the list of devices that can, so the localized "NONE" line drops out.
+function Get-WakeArmed {
+  $can = @(& powercfg.exe /devicequery wake_programmable 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+  return @(& powercfg.exe /devicequery wake_armed 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $can -contains $_ })
+}
+
+# Boot-time trace sessions Tachyon may stop, limited to the ones this PC has.
+function Get-AutologgerKeys {
+  $base = 'HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger'
+  $out = @()
+  foreach ($n in @('SQMLogger', 'ReadyBoot', 'CloudExperienceHostOobe', 'Cellcore', 'LwtNetLog')) {
+    if ((Read-Reg "$base\$n" 'Start').exists) { $out += "$base\$n" }
+  }
+  return $out
+}
+
 function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
