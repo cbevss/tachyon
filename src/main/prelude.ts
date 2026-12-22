@@ -122,8 +122,20 @@ function Get-SchemeGuids {
 function Get-TweakScheme {
   $r = Read-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
   if ($r.exists -and $r.value) {
-    $g = ([string]$r.value).ToLowerInvariant()
-    if ((Get-SchemeGuids) -contains $g) { return $g }
+    # The marker only counts while the Tachyon that wrote it is still running. A copy that crashed
+    # or was removed mid-game leaves it behind, and power changes would land on a plan nobody uses.
+    $o = Read-Reg 'HKCU\Software\Tachyon' 'GameModeOwner'
+    $alive = $false
+    if ($o.exists -and $o.value) {
+      $p = Get-Process -Id ([int]$o.value) -ErrorAction SilentlyContinue
+      $alive = ($null -ne $p -and "$($p.ProcessName)" -match '^(Tachyon|electron)$')
+    }
+    if ($alive) {
+      $g = ([string]$r.value).ToLowerInvariant()
+      if ((Get-SchemeGuids) -contains $g) { return $g }
+    } else {
+      try { Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'; Remove-Reg 'HKCU\Software\Tachyon' 'GameModeOwner' } catch {}
+    }
   }
   return (Get-ActiveSchemeGuid)
 }
@@ -307,6 +319,10 @@ function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# Secure Boot locks some boot options (nx, for one); bcdedit refuses to change them while it is on.
+function Test-SecureBootOn {
+  try { return [bool](Confirm-SecureBootUEFI -ErrorAction Stop) } catch { return $false }
+}
 function Test-BitLockerOn {
   try {
     $v = Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -Filter "DriveLetter='$($env:SystemDrive)'" -ErrorAction Stop

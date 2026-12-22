@@ -298,6 +298,7 @@ export class GameMode extends EventEmitter {
       if ($null -eq $target -or $target -eq $prev) { return $null }
       Assert-Native 'powercfg.exe' @('/setactive', $target) | Out-Null
       Write-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan' 'String' $prev
+      Write-Reg 'HKCU\Software\Tachyon' 'GameModeOwner' 'DWord' ${process.pid}
       return $prev`).then((r) => r ?? undefined)
   }
 
@@ -357,7 +358,7 @@ export async function restoreSession(s: Session): Promise<void> {
   jobs.push(
     ps
       .run(
-        String.raw`Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
+        String.raw`Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'; Remove-Reg 'HKCU\Software\Tachyon' 'GameModeOwner'
         $p = ${psq(s.prevPlan ?? '')}
         if ($p -and (Get-SchemeGuids) -contains $p) { Assert-Native 'powercfg.exe' @('/setactive', $p) | Out-Null }
         return $true`

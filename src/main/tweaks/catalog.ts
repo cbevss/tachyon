@@ -71,7 +71,7 @@ export const TWEAKS: TweakDef[] = [
       apply: String.raw`
         $ours = '${TACHYON_PLAN}'
         $prev = Get-TweakScheme
-        Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
+        Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'; Remove-Reg 'HKCU\Software\Tachyon' 'GameModeOwner'
         if ($prev -eq $ours) { $prev = '${BALANCED_PLAN}' }
         if ((Get-SchemeGuids) -notcontains $ours) {
           $r = Invoke-Native 'powercfg.exe' @('/duplicatescheme', '${ULTIMATE_PLAN}', $ours)
@@ -92,7 +92,7 @@ export const TWEAKS: TweakDef[] = [
       revert: String.raw`
         $ours = '${TACHYON_PLAN}'
         $target = '${BALANCED_PLAN}'
-        Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'
+        Remove-Reg 'HKCU\Software\Tachyon' 'GameModePrevPlan'; Remove-Reg 'HKCU\Software\Tachyon' 'GameModeOwner'
         if ($null -ne $State -and $State.prev) { $target = [string]$State.prev }
         $all = Get-SchemeGuids
         if ($all -notcontains $target) { $target = '${BALANCED_PLAN}' }
@@ -1919,13 +1919,15 @@ export const TWEAKS: TweakDef[] = [
     id: 'latency.dep',
     category: 'latency',
     title: 'Turn off Data Execution Prevention',
-    description: 'Sets the boot option that switches Data Execution Prevention off for all of Windows. Found in old tuning guides; listed here for completeness. Needs a restart.',
+    description:
+      'Sets the boot option that switches Data Execution Prevention off for all of Windows. Found in old tuning guides; listed here for completeness. Windows locks this option while Secure Boot is on, so it is not available on those PCs. Needs a restart.',
     impact: 1,
     risk: 'dangerous',
     reboot: true,
     warning:
       'Data Execution Prevention stops data in memory from being run as code, the oldest and most basic defense against exploits. With it off, many games do not start at all: Vanguard, Easy Anti-Cheat and BattlEye check for it. Changes the boot configuration; if BitLocker is on, Tachyon refuses until you suspend it. There is no measurable performance gain on modern processors.',
-    applicable: String.raw`return (Test-Admin)`,
+    // Secure Boot protects nx: bcdedit refuses the change, so it is only offered where it can work (or be undone).
+    applicable: String.raw`return ((Test-Admin) -and ((-not (Test-SecureBootOn)) -or ("$(Get-BcdValue 'nx')" -match '^AlwaysOff$')))`,
     script: {
       check: String.raw`$v = Get-BcdValue 'nx'; return ($null -ne $v -and $v -match '^AlwaysOff$')`,
       apply: String.raw`

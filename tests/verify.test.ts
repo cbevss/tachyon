@@ -119,7 +119,17 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
     expect(await ps.run<boolean>('return (Test-Admin)')).toBe(true)
   })
 
-  for (const t of TWEAKS.filter((x) => !only || only.includes(x.id))) {
+  // Changes too disruptive to switch on for a test are only read: the status check has to run cleanly.
+  const readOnly = process.env.TACHYON_STATUS?.split(',') ?? []
+  for (const t of TWEAKS.filter((x) => readOnly.includes(x.id))) {
+    it(`${t.id} (status only)`, async () => {
+      const state = await engine.status(t.id)
+      expect(['off', 'applied', 'partial', 'unsupported']).toContain(state)
+      results.push(`${t.id}: status ${state}, not switched`)
+    }, 60_000)
+  }
+
+  for (const t of TWEAKS.filter((x) => !readOnly.includes(x.id) && (!only || only.includes(x.id)))) {
     it(t.id, async () => {
       const before = await engine.status(t.id)
       if (before === 'unsupported') return console.log(`${t.id}: not available on this PC`)
