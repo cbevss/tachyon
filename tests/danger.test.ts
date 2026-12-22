@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { advise } from '../src/shared/advice'
 import { PRESETS, RECOMMENDED } from '../src/shared/catalog-meta'
 import type { SystemInfo } from '../src/shared/types'
-import { TWEAKS } from '../src/main/tweaks/catalog'
+import { PLAN_SETTINGS, TWEAKS } from '../src/main/tweaks/catalog'
 
 const desktop: SystemInfo = {
   cpu: 'AMD Ryzen 7 7700 8-Core Processor', cores: 8, threads: 16, gpus: ['AMD Radeon RX 9060 XT'], ramGb: 32, os: 'Windows 11 Pro', build: '26100.1',
@@ -72,5 +72,22 @@ describe('turning changes on and off independently', () => {
     for (const t of TWEAKS.filter((x) => x.script)) {
       for (const k of ['check', 'apply', 'revert'] as const) expect((t.script![k] ?? '').trim().length, `${t.id} ${k}`).toBeGreaterThan(10)
     }
+  })
+})
+
+describe('Tachyon power plan', () => {
+  it('sets each power setting once, by GUID, and leaves idle states alone', () => {
+    const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+    const seen = new Set<string>()
+    for (const [sub, setting, value] of PLAN_SETTINGS) {
+      expect(sub, setting).toMatch(guid)
+      expect(setting).toMatch(guid)
+      expect(Number.isInteger(value) && value >= 0, setting).toBe(true)
+      expect(seen.has(setting), `${setting} set twice`).toBe(false)
+      seen.add(setting)
+    }
+    expect(PLAN_SETTINGS.length).toBeGreaterThan(50)
+    // Processor idle disable is the separate dangerous change; the plan must never include it.
+    expect(seen.has('5d76a2ca-e8c0-402f-a133-2158492d58ad')).toBe(false)
   })
 })

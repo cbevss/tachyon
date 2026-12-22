@@ -17,6 +17,91 @@ export const ULTIMATE_PLAN = 'e9a42b02-d5df-448d-aa00-03f14749eb61'
 export const HIGH_PLAN = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 export const BALANCED_PLAN = '381b4222-f694-41f0-9685-ff5bb260df2e'
 
+/**
+ * Everything the Tachyon plan sets on top of Ultimate Performance, as [subgroup, setting, value].
+ * GUIDs, not aliases: several of these are hidden and have no alias on older builds. A setting a
+ * PC does not have (no hybrid cores, no NVMe, no Wi-Fi) is skipped. Plugged-in values only, so a
+ * laptop on battery keeps its own limits. Idle states stay on: turning them off is the separate
+ * dangerous change, not something a plan should do behind the user's back.
+ */
+const P_CPU = '54533251-82be-4824-96c1-47b60b740d00'
+const P_DISK = '0012ee47-9041-4b5d-9b77-535fba8b1442'
+const P_USB = '2a737441-1930-4402-8d77-b2bebba308a3'
+const P_SLEEP = '238c9fa8-0aad-41ed-83f4-97be242c8f20'
+export const PLAN_SETTINGS: [string, string, number][] = [
+  // Clocks: every class of core held at 100%, never capped.
+  [P_CPU, '893dee8e-2bef-41e0-89c6-b55d0929964c', 100], // minimum processor state
+  [P_CPU, '893dee8e-2bef-41e0-89c6-b55d0929964d', 100], // ... efficiency class 1
+  [P_CPU, '893dee8e-2bef-41e0-89c6-b55d0929964e', 100], // ... efficiency class 2
+  [P_CPU, 'bc5038f7-23e0-4960-96da-33abaf5935ec', 100], // maximum processor state
+  [P_CPU, 'bc5038f7-23e0-4960-96da-33abaf5935ed', 100],
+  [P_CPU, 'bc5038f7-23e0-4960-96da-33abaf5935ee', 100],
+  // Core parking: off for performance and efficiency cores.
+  [P_CPU, '0cc5b647-c1df-4637-891a-dec35c318583', 100], // min unparked cores
+  [P_CPU, '0cc5b647-c1df-4637-891a-dec35c318584', 100],
+  [P_CPU, 'ea062031-0e34-4ff1-9b6d-eb1059334028', 100], // max unparked cores
+  [P_CPU, 'ea062031-0e34-4ff1-9b6d-eb1059334029', 100],
+  // Turbo: aggressive, boost policy at full.
+  [P_CPU, 'be337238-0d82-4146-a960-4f3749d470c7', 2],
+  [P_CPU, '45bcc044-d885-43e2-8605-ee0ec6e96b59', 100],
+  // Energy/performance preference the CPU itself follows: all performance.
+  [P_CPU, '36687f9e-e3a5-4dbf-b1dc-15eb381c6863', 0],
+  [P_CPU, '36687f9e-e3a5-4dbf-b1dc-15eb381c6864', 0],
+  [P_CPU, '36687f9e-e3a5-4dbf-b1dc-15eb381c6865', 0],
+  // Ramp up at the first sign of load, step down slowly.
+  [P_CPU, '06cadf0e-64ed-448a-8927-ce7bf90eb35d', 10], // increase threshold
+  [P_CPU, '06cadf0e-64ed-448a-8927-ce7bf90eb35e', 10],
+  [P_CPU, '12a0ab44-fe28-4fa9-b3bd-4b64f44960a6', 5], // decrease threshold
+  [P_CPU, '12a0ab44-fe28-4fa9-b3bd-4b64f44960a7', 5],
+  [P_CPU, '465e1f50-b610-473a-ab58-00d1077dc418', 2], // increase policy: rocket
+  [P_CPU, '465e1f50-b610-473a-ab58-00d1077dc419', 2],
+  [P_CPU, '40fbefc7-2e9d-4d25-a185-0cfd8574bac6', 1], // decrease policy: single step
+  [P_CPU, '40fbefc7-2e9d-4d25-a185-0cfd8574bac7', 1],
+  [P_CPU, '984cf492-3bed-4488-a8f9-4286c97bf5aa', 1], // increase time
+  [P_CPU, '984cf492-3bed-4488-a8f9-4286c97bf5ab', 1],
+  // Mouse and keyboard activity: full speed and every core awake.
+  [P_CPU, '619b7505-003b-4e82-b7a6-4dd29c300971', 100],
+  [P_CPU, '619b7505-003b-4e82-b7a6-4dd29c300972', 100],
+  [P_CPU, '619b7505-003b-4e82-b7a6-4dd29c300973', 100],
+  [P_CPU, '616cdaa5-695e-4545-97ad-97dc2d1bdd88', 100],
+  [P_CPU, '616cdaa5-695e-4545-97ad-97dc2d1bdd89', 100],
+  // Hybrid processors: game threads go to the fast cores first, efficiency cores start at full speed.
+  [P_CPU, '93b8b6dc-0698-4d1c-9ee4-0644e900c85d', 2],
+  [P_CPU, 'bae08b81-2d5e-4688-ad6a-13243356654b', 2],
+  [P_CPU, '1facfc65-a930-4bc5-9f38-504ec097bbc0', 100],
+  // No duty cycling; cool with the fans before slowing the processor.
+  [P_CPU, '4e4450b3-6179-4e91-b8f1-5bb9938f81a1', 0],
+  [P_CPU, '94d3a615-a899-4ac5-ae2b-e4d8f634367f', 1],
+  // Drives: never spin down, no SATA link power saving, NVMe stays in its fastest state.
+  [P_DISK, '6738e2c4-e8a5-4a42-b16a-e040e769756e', 0],
+  [P_DISK, '0b2d69d7-a2a1-449c-9680-f91c70521c60', 0],
+  [P_DISK, 'dab60367-53fe-4fbc-825e-521d069d2456', 0],
+  [P_DISK, 'd639518a-e56d-4345-8af2-b9f32fb26109', 60000], // primary NVMe idle timeout: the longest Windows allows
+  [P_DISK, 'd3d55efd-c1ff-424e-9dc3-441be7833010', 60000],
+  [P_DISK, 'fc95af4d-40e7-4b6d-835a-56d131dbc80e', 0], // NVMe latency tolerance: none
+  [P_DISK, 'dbc9e238-6de9-49e3-92cd-8c2b4946b472', 0],
+  [P_DISK, 'fc7372b6-ab2d-43ee-8797-15e9841f2cca', 1],
+  // PCI Express (graphics card, NVMe, network): no link power saving.
+  ['501a4d13-42af-4429-9fd1-a8218c268e20', 'ee12f906-d277-404b-b6da-e5fa1a576df5', 0],
+  // USB: no selective suspend, no USB 3 link power saving.
+  [P_USB, '48e6b7a6-50f5-4782-a5d4-53bb8f07e226', 0],
+  [P_USB, 'd4e98f31-5ffe-4ce1-be31-1b38b384c009', 0],
+  // Wi-Fi radio at maximum performance.
+  [WIFI_SUB, WIFI_POWER, 0],
+  // Devices favour performance over idle power saving.
+  ['fea3413e-7e05-4911-9a71-700331f1c294', '4faab71a-92e5-4726-b531-224559672d19', 0],
+  // Graphics drivers' own power modes: AMD, Intel and switchable laptops at maximum performance.
+  ['c763b4ec-0e50-4b6b-9bed-2b92a6ee884e', '7ec1751b-60ed-4588-afb5-9819d3d77d90', 3],
+  ['44f3beca-a7c0-460e-9df2-bb8b99e0cba6', '3619c3f2-afb2-4afc-b0e9-e7fef372de36', 2],
+  ['e276e160-7cb0-43c6-b20b-73f5dce39954', 'a1662ab2-9d34-4e53-ba8b-2639b9e20857', 3],
+  // Never sleep or hibernate on its own mid-download or in a queue.
+  [P_SLEEP, '29f6c1db-86da-48c5-9fdb-f2b67b1f44da', 0],
+  [P_SLEEP, '9d7815a6-7ee4-497e-8888-515a05f02364', 0],
+  // Video and streaming: quality over power saving.
+  ['9596fb26-9850-41fd-ac3e-f7c3c00afd4b', '10778347-1370-4ee0-8bbd-33bdacaade49', 1],
+  ['9596fb26-9850-41fd-ac3e-f7c3c00afd4b', '34c7b99f-9a6d-4b3c-8dc7-b6693b78cef4', 0]
+]
+
 /** Builds a script tweak that sets one power setting (AC) on the active plan. */
 /** Some plan settings do not exist on some CPUs or chipsets; those tweaks show as not available. */
 function planSettingExists(sub: string, setting: string): string {
@@ -62,7 +147,7 @@ export const TWEAKS: TweakDef[] = [
     category: 'power',
     title: 'Tachyon performance power plan',
     description:
-      'Creates and activates a plan built on Ultimate Performance: CPU never drops below full clocks, every core stays unparked, and PCIe, USB and disk power saving are off. Your previous plan is restored when you turn this off.',
+      `Creates and activates a plan built on Ultimate Performance, then sets ${PLAN_SETTINGS.length} power settings, most of them hidden from the Windows power options: full clocks and no parking on every core, aggressive turbo, fast cores first on hybrid processors, and no power saving on the graphics card link, NVMe and SATA drives, USB, Wi-Fi or the graphics driver. Processor idle states stay on, so it does not cook an idle PC. Your previous plan is restored when you turn this off.`,
     impact: 3,
     risk: 'safe',
     reboot: false,
@@ -79,14 +164,13 @@ export const TWEAKS: TweakDef[] = [
           if ($r.code -ne 0) { $r = Invoke-Native 'powercfg.exe' @('/duplicatescheme', '${BALANCED_PLAN}', $ours) }
           if ($r.code -ne 0) { throw "Windows would not create a power plan: $($r.out)" }
         }
-        Invoke-Native 'powercfg.exe' @('/changename', $ours, 'Tachyon Performance', 'Full clocks, no core parking, no PCIe/USB/disk power saving. Created by Tachyon.') | Out-Null
-        $set = @(
-          @('SUB_PROCESSOR','PROCTHROTTLEMIN','100'), @('SUB_PROCESSOR','PROCTHROTTLEMAX','100'),
-          @('SUB_PROCESSOR','CPMINCORES','100'), @('SUB_PROCESSOR','PERFBOOSTMODE','2'),
-          @('SUB_PCIEXPRESS','ASPM','0'), @('SUB_DISK','DISKIDLE','0'),
-          @('2a737441-1930-4402-8d77-b2bebba308a3','48e6b7a6-50f5-4782-a5d4-53bb8f07e226','0')
-        )
-        foreach ($s in $set) { Invoke-Native 'powercfg.exe' @('/setacvalueindex', $ours, $s[0], $s[1], $s[2]) | Out-Null }
+        Invoke-Native 'powercfg.exe' @('/changename', $ours, 'Tachyon Performance', 'Full clocks, no core parking, no power saving on PCIe, drives, USB, Wi-Fi or graphics. Created by Tachyon.') | Out-Null
+        $done = 0
+        foreach ($s in @(${PLAN_SETTINGS.map((s) => `@('${s[0]}','${s[1]}','${s[2]}')`).join(', ')})) {
+          # A setting this PC does not have is refused by powercfg and skipped.
+          if ((Invoke-Native 'powercfg.exe' @('/setacvalueindex', $ours, $s[0], $s[1], $s[2])).code -eq 0) { $done++ }
+        }
+        if ($done -eq 0) { throw 'Windows refused every setting of the power plan' }
         Assert-Native 'powercfg.exe' @('/setactive', $ours) | Out-Null
         return @{ prev = $prev }`,
       revert: String.raw`
