@@ -77,6 +77,10 @@ const AVOID: Record<string, Rule[]> = {
   'updates.defer': [(s) => s.insider && 'This PC runs a Windows Insider Preview build. Preview builds expire, so delaying their updates can leave you on a build that stops booting.'],
   'privacy.findmydevice': [(s) => s.isLaptop && 'This is a laptop. Find my device is how you locate or lock it if it is lost or stolen.'],
   'power.waketimers': [(s) => s.isLaptop && 'This is a laptop. Wake timers let it install updates and finish maintenance while it is asleep and plugged in, instead of when you open it.'],
+  'power.storport': [(s) => s.isLaptop && 'This is a laptop. Drive idle power saving is part of its battery life.'],
+  'services.geo': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need the location service.'],
+  'services.hello': [(s) => s.isLaptop && 'This is a laptop. Most have a fingerprint reader or a Windows Hello camera, which this turns off.'],
+  'services.iphelper': [(s) => s.xboxApp && 'The Xbox app is installed. Xbox party chat and multiplayer connect players through the tunnels this service runs.'],
   'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
 }
 

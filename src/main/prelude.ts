@@ -315,6 +315,27 @@ function Get-TachyonTasks {
   }
 }
 
+# The scheduled tasks in a list of @(folder, name) pairs that exist on this PC.
+function Get-TaskList($list) {
+  foreach ($i in @($list)) {
+    $t = Get-ScheduledTask -TaskPath ([string]$i[0]) -TaskName ([string]$i[1]) -ErrorAction SilentlyContinue
+    if ($t) { $t }
+  }
+}
+
+# Registry paths of the StorPort settings of every disk Windows drives through its storage stack.
+function Get-StorPortKeys {
+  $root = 'HKLM:\SYSTEM\CurrentControlSet\Enum\SCSI'
+  if (-not (Test-Path $root)) { return }
+  foreach ($dev in @(Get-ChildItem $root -ErrorAction SilentlyContinue)) {
+    if ($dev.PSChildName -notlike 'Disk*') { continue }
+    foreach ($inst in @(Get-ChildItem $dev.PSPath -ErrorAction SilentlyContinue)) {
+      $p = Join-Path $inst.PSPath 'Device Parameters\StorPort'
+      if (Test-Path $p) { "HKLM\SYSTEM\CurrentControlSet\Enum\SCSI\$($dev.PSChildName)\$($inst.PSChildName)\Device Parameters\StorPort" }
+    }
+  }
+}
+
 function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }

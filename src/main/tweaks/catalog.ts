@@ -1,5 +1,6 @@
 import type { TweakDef } from './types'
 import { nvidiaDrs } from '../nvidia'
+import { psq } from '../ps'
 import { setMouseAcceleration } from '../native'
 
 const MM = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Multimedia\\SystemProfile'
@@ -139,6 +140,23 @@ function currentPlanSetting(sub: string, setting: string, value: number, def: nu
       }`
   }
 }
+
+const WU_UX = 'HKLM\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'
+const PAUSE_VALUES = ['PauseUpdatesStartTime', 'PauseUpdatesExpiryTime', 'PauseFeatureUpdatesStartTime', 'PauseFeatureUpdatesEndTime', 'PauseQualityUpdatesStartTime', 'PauseQualityUpdatesEndTime']
+/** Scheduled tasks 'debloat.tasks' switches off, as [folder, name]. Missing ones are skipped. */
+const MORE_TASKS: [string, string][] = [
+  ['\\Microsoft\\Windows\\Power Efficiency Diagnostics\\', 'AnalyzeSystem'],
+  ['\\Microsoft\\Windows\\DiskFootprint\\', 'Diagnostics'],
+  ['\\Microsoft\\Windows\\Flighting\\FeatureConfig\\', 'UsageDataReporting'],
+  ['\\Microsoft\\Windows\\Flighting\\FeatureConfig\\', 'UsageDataFlushing'],
+  ['\\Microsoft\\Windows\\Device Information\\', 'Device'],
+  ['\\Microsoft\\Windows\\Device Information\\', 'Device User'],
+  ['\\Microsoft\\Windows\\Application Experience\\', 'StartupAppTask'],
+  ['\\Microsoft\\Windows\\Application Experience\\', 'PcaPatchDbTask'],
+  ['\\Microsoft\\Windows\\PI\\', 'Sqm-Tasks'],
+  ['\\Microsoft\\Windows\\NetTrace\\', 'GatherNetworkInfo'],
+  ['\\Microsoft\\XblGameSave\\', 'XblGameSaveTask']
+]
 
 export const TWEAKS: TweakDef[] = [
   /* ============================== POWER ============================== */
@@ -2578,6 +2596,394 @@ export const TWEAKS: TweakDef[] = [
     warning:
       'That tag is how Windows, SmartScreen and Office know a file came from the internet. Without it, a downloaded program runs with no warning at all, downloaded Office files open with macros able to run, and scripts from the web are treated like ones you wrote. It is one of the main things standing between a bad download and your PC.',
     reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Attachments', name: 'SaveZoneInformation', kind: 'DWord', value: 1 }]
+  },
+
+  /* ============================== ADDED IN 1.8 ============================== */
+  {
+    id: 'power.storport',
+    category: 'power',
+    title: 'Keep drives out of idle power saving',
+    description:
+      'Turns off idle power management on every drive Windows controls through its storage driver, so an NVMe or SATA SSD never has to wake up before it can load the next texture or level. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Drives use a little more power and run slightly warmer when the PC is idle. On a laptop this costs battery life.',
+    applicable: String.raw`return ((Test-Admin) -and @(Get-StorPortKeys).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $keys = @(Get-StorPortKeys)
+        if ($keys.Count -eq 0) { return $false }
+        foreach ($k in $keys) { $r = Read-Reg $k 'EnableIdlePowerManagement'; if (-not $r.exists -or [int]$r.value -ne 0) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($k in @(Get-StorPortKeys)) {
+          $r = Read-Reg $k 'EnableIdlePowerManagement'
+          if ($r.exists -and [int]$r.value -eq 0) { continue }
+          $saved += @{ key = $k; had = [bool]$r.exists; value = $(if ($r.exists) { [int]$r.value } else { 0 }) }
+          Write-Reg $k 'EnableIdlePowerManagement' 'DWord' 0
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $keys = @(Get-StorPortKeys)
+        if ($null -ne $State -and $State.items) {
+          foreach ($i in @($State.items)) {
+            if ($keys -notcontains [string]$i.key) { continue }
+            if ($i.had -and [int]$i.value -ne 0) { Write-Reg ([string]$i.key) 'EnableIdlePowerManagement' 'DWord' ([int]$i.value) } else { Remove-Reg ([string]$i.key) 'EnableIdlePowerManagement' }
+          }
+        }
+        # Anything still forced off goes back to the driver's own default, which is what Windows ships with.
+        foreach ($k in $keys) { $r = Read-Reg $k 'EnableIdlePowerManagement'; if ($r.exists -and [int]$r.value -eq 0) { Remove-Reg $k 'EnableIdlePowerManagement' } }`
+    }
+  },
+  {
+    id: 'net.ndu',
+    category: 'network',
+    title: 'Turn off network usage monitoring',
+    description: 'Disables the driver that counts how much data each app sends and receives. It sits in the path of every packet and is a known cause of slowly growing memory use on PCs that stay on for days. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Data usage per app in Settings and the network column for Store apps in Task Manager stay empty while this is on.',
+    // Ndu is a kernel driver, not a service: asking it to stop hangs. Only its start type is changed, and the restart does the rest.
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\Ndu', name: 'Start', kind: 'DWord', value: 4, def: 2 }]
+  },
+  {
+    id: 'memory.crashdump',
+    category: 'memory',
+    title: 'Turn off crash dumps',
+    description: 'Stops Windows from writing the contents of memory to the drive when it blue-screens. The PC restarts faster after a crash and no multi-gigabyte dump files build up. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'Without a dump file, nobody can work out what caused a blue screen. Leave this off if your PC has been crashing or freezing and you still want to find out why.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\CrashControl', name: 'CrashDumpEnabled', kind: 'DWord', value: 0, def: 7 }]
+  },
+  {
+    id: 'services.hello',
+    category: 'services',
+    title: 'Turn off the fingerprint and face sign-in service',
+    description: 'Disables the Windows Biometric Service. A desktop without a fingerprint reader or Windows Hello camera never uses it.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Fingerprint and face sign-in stop working while this is on. Make sure you know your PIN or password first.',
+    services: [{ name: 'WbioSrvc', start: 4, def: 3 }]
+  },
+  {
+    id: 'services.iphelper',
+    category: 'services',
+    title: 'Turn off the IP Helper service',
+    description: 'Disables the service that builds IPv6 tunnels over IPv4 connections (6to4, ISATAP, Teredo) and keeps them alive in the background. A normal home connection does not use them.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Xbox party chat and multiplayer on PC can report a blocked or strict NAT without it, and some VPNs rely on it.',
+    services: [{ name: 'iphlpsvc', start: 4, def: 2 }]
+  },
+  {
+    id: 'services.linktrack',
+    category: 'services',
+    title: 'Turn off shortcut link tracking',
+    description: 'Disables Distributed Link Tracking, which watches every file you move so that shortcuts on other computers in a company network can follow it. It runs all the time and a home PC gains nothing from it.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    services: [{ name: 'TrkWks', start: 4, def: 2 }]
+  },
+  {
+    id: 'services.scan',
+    category: 'services',
+    title: 'Turn off scanner and camera import services',
+    description: 'Disables Windows Image Acquisition and its helper, used only to pull pictures from scanners and older cameras.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Scanning from a flatbed scanner or all-in-one printer stops working while this is on. Webcams are not affected.',
+    services: [
+      { name: 'stisvc', start: 4, def: 3 },
+      { name: 'WiaRpc', start: 4, def: 3 }
+    ]
+  },
+  {
+    id: 'services.geo',
+    category: 'services',
+    title: 'Turn off the location service',
+    description: 'Disables the Geolocation service itself, so nothing on the PC can work out or track where it is, whatever each app is set to.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Automatic time zone, Find my device, weather for your area and maps that follow your position stop working.',
+    services: [{ name: 'lfsvc', start: 4, def: 3 }]
+  },
+  {
+    id: 'visuals.foldertype',
+    category: 'visuals',
+    title: 'Open large folders faster',
+    description:
+      'Stops File Explorer from reading through a folder to guess whether it holds pictures, music or videos before showing it. Game, mod and download folders with thousands of files open straight away. Takes effect for folders you have not opened before.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\Shell\\Bags\\AllFolders\\Shell', name: 'FolderType', kind: 'String', value: 'NotSpecified' }]
+  },
+  {
+    id: 'visuals.gallery',
+    category: 'visuals',
+    title: 'Hide Gallery in File Explorer',
+    description: 'Removes the Gallery entry from the left side of File Explorer, which indexes your pictures in the background to fill itself.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKCU\\Software\\Classes\\CLSID\\{e88865ea-0e1c-4e20-9aa6-edcd0212c87c}', name: 'System.IsPinnedToNameSpaceTree', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'visuals.autoend',
+    category: 'visuals',
+    title: 'Close frozen apps at shutdown',
+    description: 'Lets Windows close apps that do not respond when you shut down or restart, instead of stopping on a "This app is preventing shutdown" screen until you click.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'An app with unsaved work is closed without asking when you shut down.',
+    reg: [{ path: 'HKCU\\Control Panel\\Desktop', name: 'AutoEndTasks', kind: 'String', value: '1' }]
+  },
+  {
+    id: 'input.accesskeys',
+    category: 'input',
+    title: 'Stop Mouse Keys and High Contrast shortcuts',
+    description: 'Turns off the keyboard shortcuts that switch on Mouse Keys (Left Alt + Left Shift + Num Lock) and High Contrast (Left Alt + Left Shift + Print Screen), which pop up over a game when you hit them by accident.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Control Panel\\Accessibility\\MouseKeys', name: 'Flags', kind: 'String', value: '58', def: '62' },
+      { path: 'HKCU\\Control Panel\\Accessibility\\HighContrast', name: 'Flags', kind: 'String', value: '122', def: '126' }
+    ]
+  },
+  {
+    id: 'input.touchpad',
+    category: 'input',
+    title: 'Remove the touchpad delay while typing',
+    description: 'Laptop touchpads ignore movement for a moment after every key press, so you cannot aim with the touchpad while holding movement keys. This removes that delay.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Your palm can move the pointer while you type, because the touchpad no longer ignores touches during typing.',
+    applicable: String.raw`return ((Read-Reg 'HKCU\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad' 'AAPThreshold').exists)`,
+    reg: [{ path: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PrecisionTouchPad', name: 'AAPThreshold', kind: 'DWord', value: 0, def: 2 }]
+  },
+  {
+    id: 'input.btvolume',
+    category: 'input',
+    title: 'Fix Bluetooth headset volume',
+    description: 'Turns off Bluetooth absolute volume, which ties the Windows volume slider to the headset’s own. Fixes headsets that are far too quiet, jump to full volume, or change volume in big steps. Needs a restart.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Bluetooth\\Audio\\AVRCP\\CT', name: 'DisableAbsoluteVolume', kind: 'DWord', value: 1, def: 0 }]
+  },
+  {
+    id: 'privacy.shared',
+    category: 'privacy',
+    title: 'Turn off shared experiences',
+    description: 'Stops Windows from announcing this PC to your other devices and listening for them, the feature behind Nearby sharing and "continue on your other device".',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Nearby sharing and Phone Link stop working while this is on.',
+    reg: [{ path: `${POL}\\System`, name: 'EnableCdp', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.handwriting',
+    category: 'privacy',
+    title: 'Stop handwriting data sharing',
+    description: 'Stops Windows from sending handwriting samples and recognition errors to Microsoft.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\TabletPC`, name: 'PreventHandwritingDataSharing', kind: 'DWord', value: 1 },
+      { path: `${POL}\\HandwritingErrorReports`, name: 'PreventHandwritingErrorReports', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.maps',
+    category: 'privacy',
+    title: 'Stop offline map downloads',
+    description: 'Stops Windows from downloading and updating offline maps in the background, whether or not you ever open the Maps app.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: `${POL}\\Maps`, name: 'AutoDownloadAndUpdateMapData', kind: 'DWord', value: 0 },
+      { path: `${POL}\\Maps`, name: 'AllowUntriggeredNetworkTrafficOnSettingsPage', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.speechmodels',
+    category: 'privacy',
+    title: 'Stop speech model downloads',
+    description: 'Stops Windows from downloading and updating speech recognition models in the background for voice typing you may never use.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Speech', name: 'AllowSpeechModelUpdate', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'privacy.activation',
+    category: 'privacy',
+    title: 'Stop sending activation details',
+    description: 'Stops Windows from regularly sending the state of its licence and hardware to Microsoft after it has been activated. Windows stays activated.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [{ path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\CurrentVersion\\Software Protection Platform', name: 'NoGenTicket', kind: 'DWord', value: 1 }]
+  },
+  {
+    id: 'privacy.edgenag',
+    category: 'privacy',
+    title: 'Stop Edge promoting itself',
+    description: 'Skips Edge’s first-run screens, stops it asking to be your default browser, hides Microsoft Rewards and removes the news feed from its new tab page.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Edge shows "Managed by your organization" in its menu while this is on.',
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'HideFirstRunExperience', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'DefaultBrowserSettingEnabled', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'ShowMicrosoftRewards', kind: 'DWord', value: 0 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge', name: 'NewTabPageContentEnabled', kind: 'DWord', value: 0 }
+    ]
+  },
+  {
+    id: 'privacy.firefox',
+    category: 'privacy',
+    title: 'Turn off Firefox telemetry',
+    description: 'Stops Firefox from sending usage data to Mozilla and from running studies that change settings remotely.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Firefox shows "Your browser is being managed by your organization" in its settings while this is on.',
+    reg: [
+      { path: 'HKLM\\SOFTWARE\\Policies\\Mozilla\\Firefox', name: 'DisableTelemetry', kind: 'DWord', value: 1 },
+      { path: 'HKLM\\SOFTWARE\\Policies\\Mozilla\\Firefox', name: 'DisableFirefoxStudies', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.office',
+    category: 'privacy',
+    title: 'Turn off Microsoft Office telemetry',
+    description: 'Stops Word, Excel and the other Office apps from logging how you use them and uploading it in the background.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    reg: [
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\OSM', name: 'EnableLogging', kind: 'DWord', value: 0 },
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Office\\16.0\\OSM', name: 'EnableUpload', kind: 'DWord', value: 0 },
+      { path: 'HKCU\\Software\\Policies\\Microsoft\\Office\\Common\\ClientTelemetry', name: 'DisableTelemetry', kind: 'DWord', value: 1 }
+    ]
+  },
+  {
+    id: 'privacy.devtools',
+    category: 'privacy',
+    title: 'Turn off .NET and PowerShell telemetry',
+    description: 'Sets the switches that stop the .NET tools and PowerShell from sending usage data each time they run. Many launchers, mod managers and game tools are built on them. Takes effect for programs started after you next sign in.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    reg: [
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', name: 'DOTNET_CLI_TELEMETRY_OPTOUT', kind: 'String', value: '1' },
+      { path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment', name: 'POWERSHELL_TELEMETRY_OPTOUT', kind: 'String', value: '1' }
+    ]
+  },
+  {
+    id: 'updates.pause',
+    category: 'updates',
+    title: 'Pause Windows updates for 5 weeks',
+    description:
+      'Pauses all Windows updates for 35 days, the longest Windows allows, so nothing downloads or asks to restart during a tournament, a trip or a busy month. Updates resume on their own afterwards; turn this on again to pause for another 5 weeks.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Security fixes do not install while updates are paused. Do not keep re-pausing for months on end.',
+    script: {
+      check: String.raw`
+        $r = Read-Reg '${WU_UX}' 'PauseUpdatesExpiryTime'
+        if (-not $r.exists -or -not $r.value) { return $false }
+        $d = [datetime]::MinValue
+        if (-not [datetime]::TryParse([string]$r.value, [ref]$d)) { return $false }
+        return ($d.ToUniversalTime() -gt [datetime]::UtcNow)`,
+      apply: String.raw`
+        $names = ${psq(PAUSE_VALUES)}
+        $saved = @()
+        foreach ($n in $names) { $r = Read-Reg '${WU_UX}' $n; $saved += @{ name = $n; had = [bool]$r.exists; value = $(if ($r.exists) { [string]$r.value } else { '' }) } }
+        $from = [datetime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ')
+        $to = [datetime]::UtcNow.AddDays(35).ToString('yyyy-MM-ddTHH:mm:ssZ')
+        foreach ($n in $names) { Write-Reg '${WU_UX}' $n 'String' $(if ($n -like '*StartTime') { $from } else { $to }) }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $names = ${psq(PAUSE_VALUES)}
+        foreach ($n in $names) { Remove-Reg '${WU_UX}' $n }
+        # A pause the user had set themselves before, and that has not run out yet, is put back.
+        if ($null -ne $State -and $State.items) {
+          $old = @($State.items | Where-Object { $_.name -eq 'PauseUpdatesExpiryTime' -and $_.had })
+          $d = [datetime]::MinValue
+          if ($old.Count -gt 0 -and [datetime]::TryParse([string]$old[0].value, [ref]$d) -and $d.ToUniversalTime() -gt [datetime]::UtcNow) {
+            foreach ($i in @($State.items)) { if ($i.had -and $names -contains [string]$i.name) { Write-Reg '${WU_UX}' ([string]$i.name) 'String' ([string]$i.value) } }
+          }
+        }`
+    }
+  },
+  {
+    id: 'security.shadowstack',
+    category: 'security',
+    title: 'Turn off kernel stack protection',
+    description:
+      'Turns off Kernel-mode Hardware-enforced Stack Protection. Some older anti-cheat, RGB and hardware-monitor drivers do not load with it on, and games that depend on them refuse to start. Needs a restart.',
+    impact: 1,
+    risk: 'dangerous',
+    reboot: true,
+    warning:
+      'This protection uses the processor to stop malicious code from hijacking Windows’ own drivers, a technique used by the most serious malware. With it off, a bad driver or an exploit in a good one can take over the kernel. Turn it on only when a specific game or tool tells you it is the cause, and update that driver instead if you can.',
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\DeviceGuard\\Scenarios\\KernelShadowStacks', name: 'Enabled', kind: 'DWord', value: 0 }]
+  },
+  {
+    id: 'debloat.tasks',
+    category: 'debloat',
+    title: 'Stop more background housekeeping tasks',
+    description:
+      'Disables scheduled tasks that wake up on their own to measure the PC: power efficiency analysis, disk footprint diagnostics, feature-experiment reporting, device information upload, the startup app scan, network information gathering and the Xbox save-game sync task.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Xbox Play Anywhere saves sync when you open the game or the Xbox app instead of in the background.',
+    applicable: String.raw`return ((Test-Admin) -and @(Get-TaskList ${psq(MORE_TASKS)}).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $list = @(Get-TaskList ${psq(MORE_TASKS)})
+        if ($list.Count -eq 0) { return $false }
+        foreach ($t in $list) { if ("$($t.State)" -ne 'Disabled') { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        try {
+          foreach ($t in @(Get-TaskList ${psq(MORE_TASKS)})) {
+            if ("$($t.State)" -eq 'Disabled') { continue }
+            Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
+            $saved += @{ path = $t.TaskPath; name = $t.TaskName }
+          }
+        } catch {
+          foreach ($i in $saved) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }
+          throw
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $items = @()
+        if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-TaskList ${psq(MORE_TASKS)} | ForEach-Object { @{ path = $_.TaskPath; name = $_.TaskName } }) }
+        foreach ($i in $items) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }`
+    }
   },
 
   /* ============================== DEBLOAT ============================== */
