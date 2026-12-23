@@ -85,6 +85,7 @@ const AVOID: Record<string, Rule[]> = {
   'memory.autoencrypt': [(s) => s.isLaptop && 'This is a laptop. Drive encryption is what keeps your files private if it is lost or stolen.'],
   'graphics.amdpower': [(s) => s.isLaptop && 'This is a laptop. A graphics chip that never powers parts of itself down shortens battery life.'],
   'graphics.amdaspm': [(s) => s.isLaptop && 'This is a laptop. Link power saving is part of what makes the battery last.'],
+  'graphics.amdevents': [(s) => s.isLaptop && 'This is a laptop. This service also handles switching between the two graphics chips and reacting to the charger being plugged in.'],
   'graphics.nvpstate': [(s) => s.isLaptop && 'This is a laptop. A graphics card held at full power drains the battery fast and runs hot.'],
   'devices.usbidle': [(s) => s.isLaptop && 'This is a laptop. USB devices that never doze shorten battery life.'],
   'devices.audioidle': [(s) => s.isLaptop && 'This is a laptop. Sound hardware that never powers down shortens battery life.'],

@@ -22,21 +22,7 @@ export const CATEGORIES: CategoryInfo[] = [
  * recommendations after an update; these are labelled so it is clear where they came from.
  * Replace the list with each release (tests check every id exists).
  */
-export const NEW_IN_THIS_VERSION: string[] = [
-  'apps.steam',
-  'apps.discord',
-  'apps.spotify',
-  'apps.obs',
-  'apps.streamlabs',
-  'apps.adobe',
-  'graphics.amdpower',
-  'graphics.amdaspm',
-  'graphics.nvpstate',
-  'graphics.nvdpc',
-  'graphics.nvhdcp',
-  'power.throttle',
-  'power.eventproc'
-]
+export const NEW_IN_THIS_VERSION: string[] = ['graphics.amdevents']
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [

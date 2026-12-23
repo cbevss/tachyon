@@ -4321,6 +4321,29 @@ export const TWEAKS: TweakDef[] = [
     ...gpuDriverValues('Advanced Micro Devices|AMD|ATI Tech', { EnableAspmL0s: 0, EnableAspmL1: 0 })
   },
   {
+    id: 'graphics.amdevents',
+    category: 'graphics',
+    title: 'Turn off the AMD External Events service',
+    description:
+      'Stops the Radeon helper service (atiesrxx.exe and atieclxx.exe) from starting with Windows. On some driver versions people have measured it writing to the system drive all day, hundreds of gigabytes in the worst reports, which wears an SSD for nothing. Most PCs do not have the fault, so check Task Manager first: Details tab, add the "I/O write bytes" column and see whether atieclxx.exe keeps climbing. Takes effect after a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning:
+      'This service is what switches FreeSync on. With it off, FreeSync and variable refresh rate usually stop working, and Radeon hotkeys for display settings can stop too. If you use FreeSync, leave this alone unless you have seen the disk writes yourself.',
+    applicable: `return ($null -ne (Get-SvcStart 'AMD External Events Utility'))`,
+    script: {
+      check: `$s = Get-SvcStart 'AMD External Events Utility'; return ($null -ne $s -and $s -eq 4)`,
+      apply: `$s = Get-SvcStart 'AMD External Events Utility'
+        if ($null -eq $s) { throw 'The AMD External Events service is not installed' }
+        Set-SvcStart 'AMD External Events Utility' 4 $false
+        return @{ start = $s }`,
+      revert: `$to = 2
+        if ($null -ne $State -and $null -ne $State.start -and [int]$State.start -ne 4) { $to = [int]$State.start }
+        Set-SvcStart 'AMD External Events Utility' $to $false`
+    }
+  },
+  {
     id: 'graphics.nvpstate',
     category: 'graphics',
     title: 'Keep the NVIDIA card in its full power state',
