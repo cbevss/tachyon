@@ -37,7 +37,6 @@ import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl }
 import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
 import { countSpikes, pingStats } from '@shared/netstats'
 import { advise } from '@shared/advice'
-import { USEFUL_TOOLS } from '@shared/catalog-meta'
 import type { MatchPing, NetworkState, SystemInfo } from '@shared/types'
 
 const hidden = process.argv.includes('--hidden')
@@ -601,7 +600,7 @@ const api: TachyonApi = {
   startupItems: () => listStartup(),
   setStartupItem: async (id, enabled) => {
     await setStartup(id, enabled)
-    log('apply', `${enabled ? 'Enabled' : 'Disabled'} startup app ${id.split('|').slice(1).join('|')}`)
+    log('apply', `${enabled ? 'Enabled' : 'Disabled'} startup ${id.startsWith('task|') ? 'task' : id.startsWith('service|') ? 'service' : 'app'} ${id.split('|').slice(id.startsWith('task|') ? 2 : 1).join('|')}`)
     return listStartup()
   },
 
@@ -778,7 +777,7 @@ const api: TachyonApi = {
   copy: async (text) => clipboard.writeText(text),
   paste: async () => clipboard.readText(),
   openExternal: async (url) => {
-    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url) || EXTERNAL_PAGES.includes(url) || USEFUL_TOOLS.some((t) => t.url === url)) await shell.openExternal(url)
+    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url) || EXTERNAL_PAGES.includes(url)) await shell.openExternal(url)
   },
   windowControl: async (action) => {
     if (!win || win.isDestroyed()) return

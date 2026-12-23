@@ -194,7 +194,9 @@ export interface StartupItem {
   id: string
   name: string
   command: string
-  location: 'HKCU Run' | 'HKLM Run' | 'HKLM Run (32-bit)' | 'Startup folder' | 'Common Startup folder'
+  location: string
+  /** An app in the places Task Manager shows, a scheduled task that runs at sign-in or boot, or a background service. */
+  kind: 'app' | 'task' | 'service'
   enabled: boolean
 }
 
@@ -239,6 +241,8 @@ export interface LiveStats {
   standby?: number
   uptime: number
   timerResolutionMs?: number
+  /** Graphics cards that report a temperature, hottest-working first. */
+  gpus?: { name: string; tempC: number; fanRpm: number }[]
 }
 
 /* ---------------- Settings / profiles ---------------- */

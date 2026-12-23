@@ -11,6 +11,7 @@ const user32 = isWin ? koffi.load('user32.dll') : null
 const advapi32 = isWin ? koffi.load('advapi32.dll') : null
 const psapi = isWin ? koffi.load('psapi.dll') : null
 const shell32 = isWin ? koffi.load('shell32.dll') : null
+const gdi32 = isWin ? koffi.load('gdi32.dll') : null
 
 koffi.alias('HANDLE', 'void *')
 koffi.alias('HWND', 'void *')
@@ -383,4 +384,45 @@ export function relaunchElevated(exe: string, args: string[]): boolean {
   if (!elev) return false
   const params = args.map((a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(' ')
   return Number(elev.ShellExecuteW(null, 'runas', exe, params || null, null, 1)) > 32
+}
+
+/* ---------------- Graphics card sensors ---------------- */
+// The same numbers Task Manager shows, read from the graphics kernel, so they work for every brand of card.
+
+const D3DKMT_QUERYADAPTERINFO = koffi.struct('D3DKMT_QUERYADAPTERINFO', { hAdapter: 'uint32_t', Type: 'uint32_t', pData: 'void *', Size: 'uint32_t' })
+const D3DKMTEnumAdapters = gdi32?.func('int32_t __stdcall D3DKMTEnumAdapters(void *p)')
+const D3DKMTQueryAdapterInfo = gdi32?.func('int32_t __stdcall D3DKMTQueryAdapterInfo(D3DKMT_QUERYADAPTERINFO *p)')
+const D3DKMTCloseAdapter = gdi32?.func('int32_t __stdcall D3DKMTCloseAdapter(void *p)')
+void D3DKMT_QUERYADAPTERINFO
+
+export interface GpuSensor {
+  name: string
+  tempC: number
+  fanRpm: number
+}
+
+export function gpuSensors(): GpuSensor[] {
+  if (!D3DKMTEnumAdapters || !D3DKMTQueryAdapterInfo || !D3DKMTCloseAdapter) return []
+  const out: GpuSensor[] = []
+  try {
+    const list = Buffer.alloc(4 + 16 * 20)
+    if (D3DKMTEnumAdapters(list) !== 0) return []
+    const n = Math.min(16, list.readUInt32LE(0))
+    for (let i = 0; i < n; i++) {
+      const h = list.readUInt32LE(4 + i * 20)
+      const name = Buffer.alloc(2080)
+      const perf = Buffer.alloc(64)
+      const okName = D3DKMTQueryAdapterInfo({ hAdapter: h, Type: 8, pData: name, Size: name.length }) === 0
+      const okPerf = D3DKMTQueryAdapterInfo({ hAdapter: h, Type: 62, pData: perf, Size: perf.length }) === 0
+      const close = Buffer.alloc(4)
+      close.writeUInt32LE(h)
+      D3DKMTCloseAdapter(close)
+      const tempC = perf.readUInt32LE(56) / 10
+      if (okName && okPerf && tempC > 0 && tempC < 150) out.push({ name: name.toString('utf16le').split('\0')[0].trim(), tempC, fanRpm: perf.readUInt32LE(48) })
+    }
+  } catch {
+    return []
+  }
+  // A card with a spinning fan is the one doing the work; then the hotter one.
+  return out.sort((a, b) => Number(b.fanRpm > 0) - Number(a.fanRpm > 0) || b.tempC - a.tempC)
 }

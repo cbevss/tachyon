@@ -22,7 +22,7 @@ export const CATEGORIES: CategoryInfo[] = [
  * recommendations after an update; these are labelled so it is clear where they came from.
  * Replace the list with each release (tests check every id exists).
  */
-export const NEW_IN_THIS_VERSION: string[] = ['graphics.amdevents']
+export const NEW_IN_THIS_VERSION: string[] = ['graphics.amdtasks']
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [
@@ -373,16 +373,3 @@ export function actionsFor(s: Pick<GameModeSettings, 'profile' | 'custom'>): Gam
   return s.profile === 'custom' ? s.custom : GAME_MODE_PROFILES[s.profile]
 }
 
-/** Free tools worth having next to Tachyon. Each opens its publisher's own page; Tachyon downloads nothing. */
-export const USEFUL_TOOLS: { name: string; by: string; what: string; url: string }[] = [
-  { name: 'HWiNFO', by: 'REALiX', what: 'Reads every sensor in the PC: temperatures, clocks, fan speeds, power draw. The first place to look when a game stutters or a part runs hot.', url: 'https://www.hwinfo.com/download/' },
-  { name: 'CapFrameX', by: 'CXWorld', what: 'Records frame times and shows the average with the 1% and 0.1% lows, so you can measure whether a change helped instead of guessing.', url: 'https://www.capframex.com/' },
-  { name: 'MSI Afterburner', by: 'MSI', what: 'Graphics card monitoring, an in-game overlay, fan curves, and clock and voltage tuning. Works with every brand of card.', url: 'https://www.msi.com/Landing/afterburner/graphics-cards' },
-  { name: 'Display Driver Uninstaller (DDU)', by: 'Wagnardsoft', what: 'Removes every trace of a graphics driver before you install a new one. Worth running when switching between NVIDIA, AMD and Intel, or when a driver update goes wrong.', url: 'https://www.wagnardsoft.com/display-driver-uninstaller-DDU-' },
-  { name: 'NVIDIA Profile Inspector', by: 'Orbmu2k', what: 'Shows and edits every setting in the NVIDIA driver’s game profiles, including the ones the NVIDIA app hides.', url: 'https://github.com/Orbmu2k/nvidiaProfileInspector' },
-  { name: 'Radeon Software Slimmer', by: 'GSDragoon', what: 'Trims the parts of AMD’s Radeon software you do not use, before or after you install it.', url: 'https://github.com/GSDragoon/RadeonSoftwareSlimmer' },
-  { name: 'Custom Resolution Utility (CRU)', by: 'ToastyX', what: 'Adds resolutions and refresh rates your monitor supports but does not advertise.', url: 'https://www.monitortests.com/forum/Thread-Custom-Resolution-Utility-CRU' },
-  { name: 'Autoruns', by: 'Microsoft Sysinternals', what: 'Lists everything set to start with Windows, far beyond what Task Manager or the Startup apps page here shows.', url: 'https://learn.microsoft.com/sysinternals/downloads/autoruns' },
-  { name: 'AdwCleaner', by: 'Malwarebytes', what: 'Finds and removes adware, browser hijackers and bundled junk that slow a PC down.', url: 'https://www.malwarebytes.com/adwcleaner' },
-  { name: 'Device Cleanup Tool', by: 'Uwe Sieber', what: 'Removes the records Windows keeps of devices that are no longer plugged in.', url: 'https://www.uwe-sieber.de/misc_tools_e.html' }
-]

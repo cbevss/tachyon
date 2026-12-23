@@ -24,14 +24,20 @@ export function Startup(): React.JSX.Element {
     }
   }
 
-  const off = items?.filter((i) => !i.enabled).length ?? 0
+  const apps = items?.filter((i) => i.kind === 'app') ?? []
+  const off = apps.filter((i) => !i.enabled).length
+  const groups: { kind: StartupItem['kind']; title: string; help: string }[] = [
+    { kind: 'app', title: 'Apps', help: '' },
+    { kind: 'task', title: 'Scheduled tasks', help: 'Tasks that apps registered to run at sign-in or when Windows starts. Task Manager does not list these. Updaters are the usual ones: with one off, update that app yourself.' },
+    { kind: 'service', title: 'Background services', help: 'Services that came with apps and drivers, not with Windows, and start with the PC. Off means the service waits until something asks for it, from the next restart. If a device or app misbehaves afterwards, turn its service back on.' }
+  ]
   return (
     <div className="startup">
       <PageHead
         title="Startup apps"
         lede={
           items
-            ? `${items.length - off} of ${items.length} apps start with Windows. Turning one off keeps it installed; it just waits until you open it.`
+            ? `${apps.length - off} of ${apps.length} apps start with Windows, plus the tasks and services below them. Turning one off keeps it installed; it just waits until you open it.`
             : 'Apps that start with Windows.'
         }
       />
@@ -40,20 +46,30 @@ export function Startup(): React.JSX.Element {
       ) : !items.length ? (
         <Empty title="Nothing starts with Windows">Your startup is already clean.</Empty>
       ) : (
-        <ul className="rows">
-          {items.map((it) => (
-            <li key={it.id} className="row">
-              <div className="row-text">
-                <div className="row-title">{it.name}</div>
-                <div className="row-help">{it.location}</div>
-                <div className="path">{it.command}</div>
-              </div>
-              <Toggle label={`Start ${it.name} with Windows`} on={it.enabled} busy={busy === it.id} onChange={(v) => void set(it, v)} />
-            </li>
-          ))}
-        </ul>
+        groups.map((g) => {
+          const list = items.filter((i) => i.kind === g.kind)
+          if (!list.length) return null
+          return (
+            <section key={g.kind} className="startup-group">
+              {g.kind !== 'app' && <h2 className="section-title">{g.title}</h2>}
+              {g.help && <p className="muted startup-help">{g.help}</p>}
+              <ul className="rows">
+                {list.map((it) => (
+                  <li key={it.id} className="row">
+                    <div className="row-text">
+                      <div className="row-title">{it.name}</div>
+                      <div className="row-help">{it.location}</div>
+                      <div className="path">{it.command}</div>
+                    </div>
+                    <Toggle label={`Start ${it.name} with Windows`} on={it.enabled} busy={busy === it.id} onChange={(v) => void set(it, v)} />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )
+        })
       )}
-      <p className="footnote">Tachyon uses the same switch as Task Manager’s Startup tab, so either place shows the same state.</p>
+      <p className="footnote">For apps, Tachyon uses the same switch as Task Manager’s Startup tab, so either place shows the same state.</p>
     </div>
   )
 }

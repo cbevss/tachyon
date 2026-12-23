@@ -187,6 +187,8 @@ function captureApp(find: string, exeNames: string[]): Pick<TweakDef, 'applicabl
   return wantsTweak(wants, `${find}\nreturn (@($exes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0)`, `$wants = @()\n${wants}\nforeach ($w in $wants) { if ($w.kind -eq 'String') { Remove-Reg $w.path $w.name } }\n${undo}`)
 }
 
+const AMD_TASKS = String.raw`@(@('\', 'StartDVR'), @('\', 'AMDInstallLauncher'), @('\', 'AMDLinkUpdate'), @('\', 'ModifyLinkUpdate'), @('\', 'AMDScoSupportTypeUpdate'))`
+
 const ADOBE_SERVICES = `$adobe = [ordered]@{ AdobeARMservice = 4; AdobeUpdateService = 4; AGSService = 3; AGMService = 3 }`
 
 /** Builds a script tweak that sets one power setting (AC) on the active plan. */
@@ -4341,6 +4343,42 @@ export const TWEAKS: TweakDef[] = [
       revert: `$to = 2
         if ($null -ne $State -and $null -ne $State.start -and [int]$State.start -ne 4) { $to = [int]$State.start }
         Set-SvcStart 'AMD External Events Utility' $to $false`
+    }
+  },
+  {
+    id: 'graphics.amdtasks',
+    category: 'graphics',
+    title: 'Stop Radeon Software background tasks',
+    description:
+      'Disables the scheduled tasks AMD adds for its recording helper, its installer launcher and the AMD Link updater. They start at sign-in or on a timer whether or not you use those features. Radeon Software itself still starts and keeps your settings.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Instant Replay and recording from Radeon Software may not start on their own while this is on. Turn it off if you record with Radeon Software.',
+    applicable: String.raw`return ((Test-Admin) -and @(Get-TaskList ${AMD_TASKS}).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $list = @(Get-TaskList ${AMD_TASKS})
+        if ($list.Count -eq 0) { return $false }
+        foreach ($t in $list) { if ("$($t.State)" -ne 'Disabled') { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        try {
+          foreach ($t in @(Get-TaskList ${AMD_TASKS})) {
+            if ("$($t.State)" -eq 'Disabled') { continue }
+            Disable-ScheduledTask -TaskPath $t.TaskPath -TaskName $t.TaskName -ErrorAction Stop | Out-Null
+            $saved += @{ path = $t.TaskPath; name = $t.TaskName }
+          }
+        } catch {
+          foreach ($i in $saved) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }
+          throw
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        $items = @()
+        if ($null -ne $State) { $items = @($State.items) } else { $items = @(Get-TaskList ${AMD_TASKS} | ForEach-Object { @{ path = $_.TaskPath; name = $_.TaskName } }) }
+        foreach ($i in $items) { Enable-ScheduledTask -TaskPath $i.path -TaskName $i.name -ErrorAction SilentlyContinue | Out-Null }`
     }
   },
   {

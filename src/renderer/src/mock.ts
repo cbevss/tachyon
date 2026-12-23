@@ -86,13 +86,13 @@ export function createMockBridge(): Bridge {
     { groupId: 'quick', at: Date.now() - 3 * 3_600_000, results: [{ id: 'ram.standby', ok: true, freedBytes: 2.4 * 1024 ** 3 }, { id: 'net.flush', ok: true }, { id: 'clean.temp', ok: true, freedBytes: 412 * 1024 ** 2 }] }
   ]
   let startup: StartupItem[] = [
-    { id: 'HKCU Run|Discord', name: 'Discord', command: 'C:\\Users\\you\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', location: 'HKCU Run', enabled: true },
-    { id: 'HKCU Run|Spotify', name: 'Spotify', command: 'C:\\Users\\you\\AppData\\Roaming\\Spotify\\Spotify.exe --autostart --minimized', location: 'HKCU Run', enabled: false },
-    { id: 'HKCU Run|Steam', name: 'Steam', command: '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent', location: 'HKCU Run', enabled: true },
-    { id: 'HKCU Run|OneDrive', name: 'OneDrive', command: '"C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe" /background', location: 'HKCU Run', enabled: true },
-    { id: 'HKLM Run|SecurityHealth', name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', location: 'HKLM Run', enabled: true },
-    { id: 'HKLM Run (32-bit)|EpicGamesLauncher', name: 'EpicGamesLauncher', command: '"C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe" -silent', location: 'HKLM Run (32-bit)', enabled: false },
-    { id: 'Startup folder|Logitech G HUB.lnk', name: 'Logitech G HUB', command: 'C:\\Users\\you\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Logitech G HUB.lnk', location: 'Startup folder', enabled: true }
+    { id: 'HKCU Run|Discord', kind: 'app', name: 'Discord', command: 'C:\\Users\\you\\AppData\\Local\\Discord\\Update.exe --processStart Discord.exe', location: 'HKCU Run', enabled: true },
+    { id: 'HKCU Run|Spotify', kind: 'app', name: 'Spotify', command: 'C:\\Users\\you\\AppData\\Roaming\\Spotify\\Spotify.exe --autostart --minimized', location: 'HKCU Run', enabled: false },
+    { id: 'HKCU Run|Steam', kind: 'app', name: 'Steam', command: '"C:\\Program Files (x86)\\Steam\\steam.exe" -silent', location: 'HKCU Run', enabled: true },
+    { id: 'HKCU Run|OneDrive', kind: 'app', name: 'OneDrive', command: '"C:\\Program Files\\Microsoft OneDrive\\OneDrive.exe" /background', location: 'HKCU Run', enabled: true },
+    { id: 'HKLM Run|SecurityHealth', kind: 'app', name: 'SecurityHealth', command: '%windir%\\system32\\SecurityHealthSystray.exe', location: 'HKLM Run', enabled: true },
+    { id: 'HKLM Run (32-bit)|EpicGamesLauncher', kind: 'app', name: 'EpicGamesLauncher', command: '"C:\\Program Files (x86)\\Epic Games\\Launcher\\Portal\\Binaries\\Win64\\EpicGamesLauncher.exe" -silent', location: 'HKLM Run (32-bit)', enabled: false },
+    { id: 'Startup folder|Logitech G HUB.lnk', kind: 'app', name: 'Logitech G HUB', command: 'C:\\Users\\you\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\Logitech G HUB.lnk', location: 'Startup folder', enabled: true }
   ]
   let profiles: Profile[] = [
     { id: 'p1', name: 'Tournament night', createdAt: Date.now() - 5 * 86_400_000, tweaks: PRESETS[1].tweaks, gameMode: { profile: 'performance', custom: gm.custom, pauseList: gm.pauseList, exclusions: gm.exclusions } }

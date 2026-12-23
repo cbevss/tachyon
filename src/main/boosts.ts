@@ -331,6 +331,71 @@ export const BOOST_TASKS: BoostTask[] = [
       return @{ message = "Defragmented $($done -join ', ')" }`,
     7_200_000
   ),
+  psTask(
+    {
+      id: 'sys.ghostdevices',
+      title: 'Remove leftover devices',
+      description:
+        'Deletes the records Windows keeps of USB devices, mice, keyboards, controllers, headsets and monitors that are no longer plugged in. A PC collects hundreds over the years. Plug one back in and Windows sets it up again as new, so any setting saved for that device (such as a headset volume) starts over. Bluetooth pairings, drives and printers are left alone.',
+      destructive: true,
+      slow: true
+    },
+    String.raw`
+      $classes = @('USB', 'USBDevice', 'HIDClass', 'Keyboard', 'Mouse', 'Monitor', 'AudioEndpoint', 'MEDIA', 'MidiEndpoint', 'WPD', 'Image', 'Camera', 'Ports', 'XnaComposite', 'XboxComposite', 'DigitalMediaDevices')
+      $gone = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { -not $_.Present -and $classes -contains "$($_.Class)" -and "$($_.InstanceId)" -notmatch '^(BTH|SWD\\MMDEVAPI\\.*BTH)' })
+      $n = 0
+      foreach ($d in $gone) {
+        & pnputil.exe /remove-device "$($d.InstanceId)" 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { $n++ }
+      }
+      if ($gone.Count -eq 0) { return @{ message = 'No leftover devices' } }
+      return @{ message = "Removed $n of $($gone.Count) leftover devices" }`,
+    900_000
+  ),
+  psTask(
+    {
+      id: 'sys.olddrivers',
+      title: 'Remove old driver packages',
+      description:
+        'Every driver update leaves the previous version in the Windows driver store, and graphics drivers are over a gigabyte each. This deletes the older copies of each driver and keeps the newest one and any that a device is using. Windows refuses to delete a package that is in use. After this you can no longer roll a driver back to a removed version.',
+      destructive: true,
+      slow: true
+    },
+    String.raw`
+      $inUse = @{}
+      foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue)) { if ($d.InfName) { $inUse["$($d.InfName)".ToLowerInvariant()] = $true } }
+      $all = @(Get-WindowsDriver -Online -ErrorAction Stop)
+      $store = "$env:SystemRoot\System32\DriverStore\FileRepository"
+      $n = 0; $freed = [int64]0
+      foreach ($g in @($all | Group-Object { "$($_.ProviderName)|$([IO.Path]::GetFileName($_.OriginalFileName))".ToLowerInvariant() })) {
+        if ($g.Count -lt 2) { continue }
+        $sorted = @($g.Group | Sort-Object { [version]$_.Version }, Date -Descending)
+        foreach ($old in @($sorted | Select-Object -Skip 1)) {
+          if ($inUse.ContainsKey("$($old.Driver)".ToLowerInvariant())) { continue }
+          $dir = Split-Path -Parent $old.OriginalFileName
+          $size = $(if ($dir -like "$store\*") { Get-FolderSize $dir } else { 0 })
+          & pnputil.exe /delete-driver "$($old.Driver)" 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { $n++; $freed += [int64]$size }
+        }
+      }
+      if ($n -eq 0) { return @{ message = 'No old driver packages to remove' } }
+      return @{ freed = $freed; message = "Removed $n old driver packages" }`,
+    1_800_000
+  ),
+  psTask(
+    {
+      id: 'sys.malwarescan',
+      title: 'Scan for malware and adware',
+      description: 'Runs a Microsoft Defender quick scan of the places malware, adware and browser hijackers hide. Anything found is handled by Windows Security, where you can review it. Takes a few minutes.',
+      slow: true
+    },
+    String.raw`
+      try { Start-MpScan -ScanType QuickScan -ErrorAction Stop }
+      catch { throw 'Microsoft Defender is not running on this PC, so there is nothing to scan with. If you use another antivirus, run its scan instead.' }
+      $found = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { $_.InitialDetectionTime -gt (Get-Date).AddHours(-1) }).Count
+      return @{ message = $(if ($found -gt 0) { "Scan finished: $found threats found. Open Windows Security to review them." } else { 'Scan finished: nothing found' }) }`,
+    3_600_000
+  ),
   {
     id: 'sys.restorepoint',
     title: 'Create a restore point',

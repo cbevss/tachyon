@@ -142,7 +142,8 @@ export function liveStats(): LiveStats {
     ramUsed: os.totalmem() - os.freemem(),
     standby: mem?.standbyBytes,
     uptime: os.uptime(),
-    timerResolutionMs: native.queryTimerResolution()?.currentMs
+    timerResolutionMs: native.queryTimerResolution()?.currentMs,
+    gpus: native.gpuSensors()
   }
 }
 

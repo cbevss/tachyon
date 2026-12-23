@@ -145,6 +145,16 @@ export function Overview(): React.JSX.Element {
             Free it
           </Button>
         </div>
+        {stats?.gpus?.[0] && (
+          <div className="readout">
+            <span className="r-label">Graphics card</span>
+            <span className="r-value">
+              {Math.round(stats.gpus[0].tempC)} °C
+              {stats.gpus[0].fanRpm > 0 && <small> fan {stats.gpus[0].fanRpm.toLocaleString()} rpm</small>}
+            </span>
+            <span className="r-note">{stats.gpus[0].name}</span>
+          </div>
+        )}
         <div className="readout">
           <span className="r-label">Timer resolution</span>
           <span className="r-value">{stats?.timerResolutionMs ? `${stats.timerResolutionMs.toFixed(stats.timerResolutionMs < 1 ? 2 : 1)} ms` : '–'}</span>
