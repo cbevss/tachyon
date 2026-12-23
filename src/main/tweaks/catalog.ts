@@ -103,6 +103,35 @@ export const PLAN_SETTINGS: [string, string, number][] = [
   ['9596fb26-9850-41fd-ac3e-f7c3c00afd4b', '34c7b99f-9a6d-4b3c-8dc7-b6693b78cef4', 0]
 ]
 
+/** Interrupt priority "high" for one kind of PCI device. Windows reads it when the device starts. */
+function irqPriority(kinds: string): Pick<TweakDef, 'applicable' | 'script'> {
+  return {
+    applicable: `return (@(Get-IrqDevices ${kinds}).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $devs = @(Get-IrqDevices ${kinds})
+        if ($devs.Count -eq 0) { return $false }
+        foreach ($d in $devs) { if (-not (Test-RegEq "$(Get-IrqKey $d)\Affinity Policy" 'DevicePriority' 3)) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($d in @(Get-IrqDevices ${kinds})) {
+          $p = "$(Get-IrqKey $d)\Affinity Policy"
+          $saved += @{ path = $p; prev = (Read-Reg $p 'DevicePriority') }
+          Write-Reg $p 'DevicePriority' 'DWord' 3
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        foreach ($d in @(Get-IrqDevices ${kinds})) {
+          $p = "$(Get-IrqKey $d)\Affinity Policy"
+          $prev = $null
+          if ($null -ne $State) { $prev = @($State.items) | Where-Object { $_.path -eq $p } | Select-Object -First 1 }
+          if ($null -ne $prev) { Restore-Reg $p 'DevicePriority' $prev.prev } else { Remove-Reg $p 'DevicePriority' }
+        }`
+    }
+  }
+}
+
 /** Builds a script tweak that sets one power setting (AC) on the active plan. */
 /** Some plan settings do not exist on some CPUs or chipsets; those tweaks show as not available. */
 function planSettingExists(sub: string, setting: string): string {
@@ -517,7 +546,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'graphics.msi',
-    category: 'graphics',
+    category: 'devices',
     title: 'Message-signaled interrupts for the GPU',
     description:
       'Switches your graphics card from shared line-based interrupts to MSI, which cuts interrupt latency and DPC spikes. Most new drivers already do this; Tachyon makes sure.',
@@ -672,7 +701,7 @@ export const TWEAKS: TweakDef[] = [
 
   {
     id: 'input.usbpower',
-    category: 'input',
+    category: 'devices',
     title: 'Keep controllers and USB devices awake',
     description:
       'Clears "Allow the computer to turn off this device to save power" on USB hubs, input devices and Bluetooth radios. Stops controllers, wireless dongles and headsets from dropping out or taking a moment to wake after you stop touching them.',
@@ -2067,7 +2096,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'input.queue',
-    category: 'input',
+    category: 'devices',
     title: 'Smaller mouse and keyboard buffers',
     description: 'Shrinks the queue Windows keeps for mouse and keyboard input from 100 events to 32, so input cannot pile up behind a busy system. Needs a restart.',
     impact: 1,
@@ -3181,7 +3210,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'power.wakedevices',
-    category: 'power',
+    category: 'devices',
     title: 'Stop devices waking the PC',
     description: 'Stops the mouse, keyboard, network adapter and other devices from waking a sleeping PC, which is the usual cause of a PC that turns itself on in the night.',
     impact: 1,
@@ -3969,6 +3998,165 @@ export const TWEAKS: TweakDef[] = [
           $to = 1
           if ($old.ContainsKey($k) -and $old[$k] -ne 0) { $to = $old[$k] }
           try { Write-Reg $k 'Start' 'DWord' $to } catch { }
+        }`
+    }
+  },
+
+  /* ============================== ADDED IN 2.1: DEVICES ============================== */
+  {
+    id: 'devices.gpuprio',
+    category: 'devices',
+    title: 'High interrupt priority for the graphics card',
+    description: 'Asks Windows to handle signals from the graphics card ahead of other devices. A popular tweak among competitive players; on most PCs the difference is too small to measure. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    ...irqPriority(`'gpu'`)
+  },
+  {
+    id: 'devices.usbprio',
+    category: 'devices',
+    title: 'High interrupt priority for USB controllers',
+    description: 'Asks Windows to handle signals from the USB controllers, which carry your mouse, keyboard, controller and headset, ahead of other devices. Helps some PCs with uneven input and does nothing on others. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    ...irqPriority(`'usb'`)
+  },
+  {
+    id: 'devices.netprio',
+    category: 'devices',
+    title: 'High interrupt priority for the network adapter',
+    description: 'Asks Windows to handle signals from the network adapter ahead of other devices, so packets wait less when the PC is busy. The effect on ping is small at best. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    ...irqPriority(`'net'`)
+  },
+  {
+    id: 'devices.msi',
+    category: 'devices',
+    title: 'Message-signaled interrupts for USB and network',
+    description: 'Makes sure the USB controllers and network adapter use MSI instead of shared line-based interrupts, which cuts interrupt latency. Only touches devices whose driver says it supports MSI; most modern ones already use it. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    inherent: true,
+    applicable: String.raw`return (@(Get-IrqDevices 'usb','net' | Where-Object { (Read-Reg "$(Get-IrqKey $_)\MessageSignaledInterruptProperties" 'MSISupported').exists }).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $devs = @(Get-IrqDevices 'usb','net' | Where-Object { (Read-Reg "$(Get-IrqKey $_)\MessageSignaledInterruptProperties" 'MSISupported').exists })
+        if ($devs.Count -eq 0) { return $false }
+        foreach ($d in $devs) { if (-not (Test-RegEq "$(Get-IrqKey $d)\MessageSignaledInterruptProperties" 'MSISupported' 1)) { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($d in @(Get-IrqDevices 'usb','net')) {
+          $p = "$(Get-IrqKey $d)\MessageSignaledInterruptProperties"
+          $prev = Read-Reg $p 'MSISupported'
+          if (-not $prev.exists -or [string]$prev.value -eq '1') { continue }
+          $saved += @{ path = $p; prev = $prev }
+          Write-Reg $p 'MSISupported' 'DWord' 1
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -eq $State) { return }
+        foreach ($i in @($State.items)) { Restore-Reg $i.path 'MSISupported' $i.prev }`
+    }
+  },
+  {
+    id: 'devices.usbidle',
+    category: 'devices',
+    title: 'Stop USB devices dozing',
+    description: 'Turns off the per-device power saving that lets a mouse, keyboard, controller or headset doze between inputs, which can add a delay to the first movement after a pause. Applies to the devices plugged in now; unplug and replug them, or restart, for it to take effect.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    inherent: true,
+    applicable: String.raw`return (@(Get-UsbIdleValues).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $v = @(Get-UsbIdleValues)
+        if ($v.Count -eq 0) { return $false }
+        foreach ($x in $v) { if ([string]$x.value -notmatch '^0+$') { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($x in @(Get-UsbIdleValues)) {
+          if ([string]$x.value -match '^0+$') { continue }
+          $saved += @{ path = $x.path; name = $x.name; prev = @{ exists = $true; kind = $x.kind; value = $x.value } }
+          if ($x.kind -eq 'Binary') { Write-Reg $x.path $x.name 'Binary' ('00' * (([string]$x.value).Length / 2)) } else { Write-Reg $x.path $x.name 'DWord' 0 }
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -eq $State) { return }
+        foreach ($i in @($State.items)) { Restore-Reg $i.path $i.name $i.prev }`
+    }
+  },
+  {
+    id: 'devices.audioidle',
+    category: 'devices',
+    title: 'Keep sound devices awake',
+    description: 'Stops sound devices powering down after a few seconds of silence. That power-down is what causes a pop, or a clipped first moment of sound, when audio starts again. Needs a restart.',
+    impact: 1,
+    risk: 'safe',
+    reboot: true,
+    inherent: true,
+    applicable: String.raw`return (@(Get-AudioIdleValues).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $v = @(Get-AudioIdleValues)
+        if ($v.Count -eq 0) { return $false }
+        foreach ($x in $v) { if ([string]$x.value -notmatch '^0+$') { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        foreach ($x in @(Get-AudioIdleValues)) {
+          if ([string]$x.value -match '^0+$') { continue }
+          $saved += @{ path = $x.path; name = $x.name; prev = @{ exists = $true; kind = $x.kind; value = $x.value } }
+          if ($x.kind -eq 'Binary') { Write-Reg $x.path $x.name 'Binary' ('00' * (([string]$x.value).Length / 2)) } else { Write-Reg $x.path $x.name 'DWord' 0 }
+        }
+        return @{ items = $saved }`,
+      revert: String.raw`
+        if ($null -eq $State) { return }
+        foreach ($i in @($State.items)) { Restore-Reg $i.path $i.name $i.prev }`
+    }
+  },
+  {
+    id: 'devices.spare',
+    category: 'devices',
+    title: 'Turn off spare virtual devices',
+    description: 'Disables four built-in virtual devices most gaming PCs never use: the virtual drive, Remote Desktop device sharing, virtual network adapter and kernel debug network devices. Some tuning guides do this to trim what Windows loads; do not expect a measurable gain.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    warning: 'While this is on you cannot open ISO or VHD disc images by double-clicking them, share this PC\'s connection as a mobile hotspot, cast wirelessly to a screen, or use printers and drives from this PC inside a Remote Desktop session.',
+    applicable: String.raw`return (@(Get-SpareDevices).Count -gt 0)`,
+    script: {
+      check: String.raw`
+        $d = @(Get-SpareDevices)
+        if ($d.Count -eq 0) { return $false }
+        foreach ($x in $d) { if ("$($x.Problem)" -ne 'CM_PROB_DISABLED') { return $false } }
+        return $true`,
+      apply: String.raw`
+        $saved = @()
+        try {
+          foreach ($x in @(Get-SpareDevices)) {
+            if ("$($x.Problem)" -eq 'CM_PROB_DISABLED') { continue }
+            Disable-PnpDevice -InstanceId "$($x.InstanceId)" -Confirm:$false -ErrorAction Stop
+            $saved += "$($x.InstanceId)"
+          }
+        } catch {
+          foreach ($id in $saved) { Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction SilentlyContinue }
+          throw
+        }
+        return @{ devices = $saved }`,
+      revert: String.raw`
+        $ids = $null
+        if ($null -ne $State) { $ids = @($State.devices) }
+        foreach ($x in @(Get-SpareDevices)) {
+          if ("$($x.Problem)" -ne 'CM_PROB_DISABLED') { continue }
+          if ($null -eq $ids -or $ids -contains "$($x.InstanceId)") { Enable-PnpDevice -InstanceId "$($x.InstanceId)" -Confirm:$false -ErrorAction SilentlyContinue }
         }`
     }
   },

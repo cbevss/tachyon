@@ -342,6 +342,49 @@ function Get-WakeArmed {
   return @(& powercfg.exe /devicequery wake_armed 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ -and $can -contains $_ })
 }
 
+# Present PCI devices of the given kinds: 'gpu', 'usb' (host controllers) or 'net' (network adapters).
+function Get-IrqDevices([string[]]$kinds) {
+  $map = @{ gpu = 'Display'; usb = 'USB'; net = 'Net' }
+  $out = @()
+  foreach ($k in $kinds) { $out += @(Get-PnpDevice -Class $map[$k] -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'PCI\*' }) }
+  return $out
+}
+function Get-IrqKey($d) { return "HKLM\SYSTEM\CurrentControlSet\Enum\$($d.InstanceId)\Device Parameters\Interrupt Management" }
+
+# Power saving values carried by the USB devices plugged in now. Each is @{ path; name; kind; value }.
+function Get-UsbIdleValues {
+  $out = @()
+  foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\*' })) {
+    $p = "HKLM\SYSTEM\CurrentControlSet\Enum\$($d.InstanceId)\Device Parameters"
+    foreach ($n in @('EnhancedPowerManagementEnabled', 'SelectiveSuspendEnabled', 'AllowIdleIrpInD3', 'DeviceSelectiveSuspended', 'SelectiveSuspendOn')) {
+      $r = Read-Reg $p $n
+      if ($r.exists -and ($r.kind -eq 'DWord' -or $r.kind -eq 'Binary')) { $out += @{ path = $p; name = $n; kind = $r.kind; value = $r.value } }
+    }
+  }
+  return $out
+}
+
+# Idle power-down timers of the sound drivers. Zero means the device never powers down.
+function Get-AudioIdleValues {
+  $base = 'HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e96c-e325-11ce-bfc1-08002be10318}'
+  $out = @()
+  foreach ($k in @(Get-SubKeyNames $base)) {
+    if ($k -notmatch '^\d{4}$') { continue }
+    $p = "$base\$k\PowerSettings"
+    foreach ($n in @('ConservationIdleTime', 'PerformanceIdleTime')) {
+      $r = Read-Reg $p $n
+      if ($r.exists -and ($r.kind -eq 'DWord' -or $r.kind -eq 'Binary')) { $out += @{ path = $p; name = $n; kind = $r.kind; value = $r.value } }
+    }
+  }
+  return $out
+}
+
+# Built-in virtual devices few gaming PCs use, limited to the ones this PC has.
+function Get-SpareDevices {
+  $ids = @('ROOT\VDRVROOT\0000', 'ROOT\RDPBUS\0000', 'ROOT\NDISVIRTUALBUS\0000', 'ROOT\KDNIC\0000')
+  return @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $ids -contains "$($_.InstanceId)" })
+}
+
 # Boot-time trace sessions Tachyon may stop, limited to the ones this PC has.
 function Get-AutologgerKeys {
   $base = 'HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger'

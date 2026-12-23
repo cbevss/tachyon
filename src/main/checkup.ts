@@ -88,6 +88,41 @@ public static class TachyonDisplay {
     return ChangeDisplaySettingsEx(device, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero);
   }
 }
+
+public static class TachyonRes {
+  [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Locate_DevNodeW(out uint dev, string id, uint flags);
+  [DllImport("cfgmgr32.dll")] static extern int CM_Get_First_Log_Conf(out IntPtr conf, uint dev, uint flags);
+  [DllImport("cfgmgr32.dll")] static extern int CM_Get_Next_Res_Des(out IntPtr next, IntPtr cur, uint forRes, out uint resType, uint flags);
+  [DllImport("cfgmgr32.dll")] static extern int CM_Get_Res_Des_Data_Size(out uint size, IntPtr res, uint flags);
+  [DllImport("cfgmgr32.dll")] static extern int CM_Get_Res_Des_Data(IntPtr res, byte[] buf, uint len, uint flags);
+  [DllImport("cfgmgr32.dll")] static extern int CM_Free_Res_Des_Handle(IntPtr res);
+  [DllImport("cfgmgr32.dll")] static extern int CM_Free_Log_Conf_Handle(IntPtr conf);
+
+  // Size in MB of the largest memory range Windows gave a device; 0 when it cannot be read.
+  // WMI leaves out ranges above 4 GB, which is exactly where a resized BAR sits.
+  public static long LargestRangeMb(string instanceId) {
+    uint dev; IntPtr conf; ulong max = 0;
+    if (CM_Locate_DevNodeW(out dev, instanceId, 0) != 0) return 0;
+    if (CM_Get_First_Log_Conf(out conf, dev, 2) != 0) return 0; // ALLOC_LOG_CONF
+    IntPtr cur = conf; bool first = true;
+    while (true) {
+      IntPtr next; uint type;
+      if (CM_Get_Next_Res_Des(out next, cur, 0, out type, 0) != 0) break;
+      if (!first) CM_Free_Res_Des_Handle(cur);
+      first = false; cur = next;
+      if (type != 1 && type != 7) continue; // ResType_Mem, ResType_MemLarge
+      uint size;
+      if (CM_Get_Res_Des_Data_Size(out size, cur, 0) != 0 || size < 24) continue;
+      byte[] b = new byte[size];
+      if (CM_Get_Res_Des_Data(cur, b, size, 0) != 0) continue;
+      ulong s = BitConverter.ToUInt64(b, 8), e = BitConverter.ToUInt64(b, 16); // allocated base and end
+      if (e >= s && e - s + 1 > max) max = e - s + 1;
+    }
+    if (!first) CM_Free_Res_Des_Handle(cur);
+    CM_Free_Log_Conf_Handle(conf);
+    return (long)(max / 1048576);
+  }
+}
 '@
 }
 `
@@ -111,7 +146,9 @@ $gpus = @()
 foreach ($g in @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Basic Display|Remote|Virtual|Parsec|Meta' })) {
   $date = $null
   if ($g.DriverDate) { $date = ([datetime]$g.DriverDate).ToString('yyyy-MM-dd') }
-  $gpus += ,@{ name = [string]$g.Name; driverVersion = [string]$g.DriverVersion; driverDate = $date }
+  $bar = 0
+  try { $bar = [int][TachyonRes]::LargestRangeMb([string]$g.PNPDeviceID) } catch {}
+  $gpus += ,@{ name = [string]$g.Name; driverVersion = [string]$g.DriverVersion; driverDate = $date; barMb = $bar }
 }
 
 $hvci = $false
@@ -205,6 +242,14 @@ export function parseLinkSpeed(s: string): number {
   return m[2].toLowerCase() === 'g' ? n * 1000 : m[2].toLowerCase() === 'k' ? n / 1000 : n
 }
 
+/** The maker of a card that can use Resizable BAR: GeForce RTX 30 and later, Radeon RX 6000 and later, Intel Arc cards. */
+export function rebarVendor(name: string): 'nvidia' | 'amd' | 'intel' | null {
+  if (/\bRTX\s*[3-9]0\d0/i.test(name)) return 'nvidia'
+  if (/\bRX\s*[6-9]\d{3}/i.test(name)) return 'amd'
+  if (/\bArc(\(TM\))?\s+[AB]\d{3}/i.test(name)) return 'intel'
+  return null
+}
+
 /** Days between two dates. */
 const daysBetween = (a: Date, b: Date): number => Math.floor((b.getTime() - a.getTime()) / 86_400_000)
 
@@ -265,6 +310,27 @@ export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sy
         title: 'Only one memory stick is installed',
         status: 'warn',
         detail: `One stick runs in single channel, which halves memory bandwidth and costs frame rate in most modern games. Adding a matching ${mem[0].capacityGb} GB stick in the slot your motherboard manual marks for dual channel (usually A2 and B2) fixes it.`
+      })
+    }
+  }
+
+  /* Resizable BAR */
+  for (const g of f.gpus) {
+    const vendor = rebarVendor(g.name)
+    if (!vendor || !g.barMb) continue
+    if (g.barMb > 256) {
+      out.push({ id: `rebar:${g.name}`, title: `Resizable BAR is on for ${g.name}`, status: 'ok', detail: `Games can reach the card's memory directly, through a window of ${g.barMb >= 1024 ? `${Math.round(g.barMb / 1024)} GB` : `${g.barMb} MB`}.` })
+    } else if (!sys.isLaptop) {
+      const why = {
+        nvidia: 'GeForce cards use it in the games NVIDIA has tested, where it is worth a few percent.',
+        amd: 'AMD calls it Smart Access Memory, and Radeon cards use it in every game: usually a few percent, over 10% in some.',
+        intel: 'Arc cards are built around it and lose a large part of their frame rate without it.'
+      }[vendor]
+      out.push({
+        id: `rebar:${g.name}`,
+        title: `Resizable BAR is off for ${g.name}`,
+        status: 'warn',
+        detail: `The processor can only reach the card's memory 256 MB at a time. ${why} It is a motherboard setting, so no app can switch it: restart into the BIOS, turn on Above 4G Decoding and Resizable BAR (often under PCI settings), and make sure CSM or legacy boot is off. An older board may need a BIOS update first.`
       })
     }
   }

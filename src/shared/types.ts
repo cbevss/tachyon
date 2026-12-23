@@ -4,6 +4,7 @@ export type CategoryId =
   | 'power'
   | 'latency'
   | 'input'
+  | 'devices'
   | 'network'
   | 'graphics'
   | 'memory'
@@ -481,6 +482,8 @@ export interface GpuFact {
   driverVersion: string
   /** ISO date. */
   driverDate?: string
+  /** Largest memory window Windows gave the card, in MB. 256 or less means Resizable BAR is off. */
+  barMb?: number
 }
 
 /** Raw readings the checkup is judged on. */

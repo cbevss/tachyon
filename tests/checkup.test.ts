@@ -58,6 +58,22 @@ describe('checkup', () => {
     expect(g.fix).toMatchObject({ kind: 'link', url: 'https://www.amd.com/en/support/download/drivers.html' })
   })
 
+  it('reports Resizable BAR for cards that can use it', () => {
+    const find = (gpu: Partial<CheckupFacts['gpus'][0]>, sys = desktop) =>
+      evaluate({ ...healthy, gpus: [{ ...healthy.gpus[0], ...gpu }] }, allOn, sys, NOW).find((i) => i.id.startsWith('rebar:'))
+    expect(find({ barMb: 256 })?.status).toBe('warn')
+    expect(find({ barMb: 16384 })).toMatchObject({ status: 'ok', detail: expect.stringContaining('16 GB') })
+    expect(find({ name: 'AMD Radeon RX 9060 XT', barMb: 256 })?.detail).toContain('Smart Access Memory')
+    expect(find({ name: 'Intel(R) Arc(TM) B580 Graphics', barMb: 256 })?.status).toBe('warn')
+    // Unreadable, a card too old for it, integrated graphics, and laptops (no BIOS switch) say nothing.
+    expect(find({ barMb: 0 })).toBeUndefined()
+    expect(find({})).toBeUndefined()
+    expect(find({ name: 'NVIDIA GeForce GTX 1660', barMb: 256 })).toBeUndefined()
+    expect(find({ name: 'AMD Radeon(TM) Graphics', barMb: 256 })).toBeUndefined()
+    expect(find({ name: 'Intel(R) Arc(TM) Graphics', barMb: 256 })).toBeUndefined()
+    expect(find({ barMb: 256 }, { isLaptop: true })).toBeUndefined()
+  })
+
   it('offers to turn on key changes that are off', () => {
     const states = { ...allOn, 'graphics.hags': 'off' as const, 'power.plan': 'off' as const }
     const k = evaluate(healthy, states, desktop, NOW).find((i) => i.id === 'tweaks:key')!
