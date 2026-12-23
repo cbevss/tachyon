@@ -27,8 +27,7 @@ export const NEW_IN_THIS_VERSION: string[] = [
   'devices.netprio',
   'devices.msi',
   'devices.usbidle',
-  'devices.audioidle',
-  'devices.spare'
+  'devices.audioidle'
 ]
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */

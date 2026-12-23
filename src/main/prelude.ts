@@ -379,12 +379,6 @@ function Get-AudioIdleValues {
   return $out
 }
 
-# Built-in virtual devices few gaming PCs use, limited to the ones this PC has.
-function Get-SpareDevices {
-  $ids = @('ROOT\VDRVROOT\0000', 'ROOT\RDPBUS\0000', 'ROOT\NDISVIRTUALBUS\0000', 'ROOT\KDNIC\0000')
-  return @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $ids -contains "$($_.InstanceId)" })
-}
-
 # Boot-time trace sessions Tachyon may stop, limited to the ones this PC has.
 function Get-AutologgerKeys {
   $base = 'HKLM\SYSTEM\CurrentControlSet\Control\WMI\Autologger'

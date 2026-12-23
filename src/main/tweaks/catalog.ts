@@ -4122,45 +4122,6 @@ export const TWEAKS: TweakDef[] = [
         foreach ($i in @($State.items)) { Restore-Reg $i.path $i.name $i.prev }`
     }
   },
-  {
-    id: 'devices.spare',
-    category: 'devices',
-    title: 'Turn off spare virtual devices',
-    description: 'Disables four built-in virtual devices most gaming PCs never use: the virtual drive, Remote Desktop device sharing, virtual network adapter and kernel debug network devices. Some tuning guides do this to trim what Windows loads; do not expect a measurable gain.',
-    impact: 1,
-    risk: 'moderate',
-    reboot: true,
-    warning: 'While this is on you cannot open ISO or VHD disc images by double-clicking them, share this PC\'s connection as a mobile hotspot, cast wirelessly to a screen, or use printers and drives from this PC inside a Remote Desktop session.',
-    applicable: String.raw`return (@(Get-SpareDevices).Count -gt 0)`,
-    script: {
-      check: String.raw`
-        $d = @(Get-SpareDevices)
-        if ($d.Count -eq 0) { return $false }
-        foreach ($x in $d) { if ("$($x.Problem)" -ne 'CM_PROB_DISABLED') { return $false } }
-        return $true`,
-      apply: String.raw`
-        $saved = @()
-        try {
-          foreach ($x in @(Get-SpareDevices)) {
-            if ("$($x.Problem)" -eq 'CM_PROB_DISABLED') { continue }
-            Disable-PnpDevice -InstanceId "$($x.InstanceId)" -Confirm:$false -ErrorAction Stop
-            $saved += "$($x.InstanceId)"
-          }
-        } catch {
-          foreach ($id in $saved) { Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction SilentlyContinue }
-          throw
-        }
-        return @{ devices = $saved }`,
-      revert: String.raw`
-        $ids = $null
-        if ($null -ne $State) { $ids = @($State.devices) }
-        foreach ($x in @(Get-SpareDevices)) {
-          if ("$($x.Problem)" -ne 'CM_PROB_DISABLED') { continue }
-          if ($null -eq $ids -or $ids -contains "$($x.InstanceId)") { Enable-PnpDevice -InstanceId "$($x.InstanceId)" -Confirm:$false -ErrorAction SilentlyContinue }
-        }`
-    }
-  },
-
   /* ============================== DEBLOAT ============================== */
   {
     id: 'debloat.appraiser',
