@@ -2086,7 +2086,7 @@ input[type='checkbox'] {
 .gt-head,
 .gt-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(5, 104px) 36px;
+  grid-template-columns: minmax(0, 1fr) repeat(6, 96px) 36px;
   gap: 8px;
   align-items: center;
 }

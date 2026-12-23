@@ -5,6 +5,7 @@ export type CategoryId =
   | 'latency'
   | 'input'
   | 'devices'
+  | 'apps'
   | 'network'
   | 'graphics'
   | 'memory'
@@ -95,6 +96,12 @@ export interface GameModeActions {
   aggressive: boolean
   pauseServices: boolean
   flushDns: boolean
+  /** Stop the PC and screen sleeping while the game runs. */
+  keepAwake: boolean
+  /** Also put lowered background apps in Windows efficiency mode. */
+  efficiency: boolean
+  /** On processors with two kinds of cores, keep the game on the fast ones. */
+  preferPCores: boolean
 }
 
 export interface GameModeSettings {
@@ -121,7 +128,7 @@ export interface GameModeStatus {
 
 /* ---------------- Games ---------------- */
 
-export type Launcher = 'steam' | 'epic' | 'riot' | 'battlenet' | 'ea' | 'ubisoft' | 'gog' | 'xbox' | 'custom' | 'other'
+export type Launcher = 'steam' | 'epic' | 'riot' | 'battlenet' | 'ea' | 'ubisoft' | 'gog' | 'xbox' | 'rockstar' | 'fivem' | 'roblox' | 'custom' | 'other'
 
 export interface GameEntry {
   id: string
@@ -138,6 +145,8 @@ export interface GameTweakState {
   highPerfGpu: boolean
   /** Windows marks the game's packets as Expedited Forwarding (DSCP 46). */
   netPriority: boolean
+  /** Starts the game on the classic Windows memory allocator instead of the segment heap. */
+  classicHeap: boolean
   gameModeTrigger: boolean
 }
 

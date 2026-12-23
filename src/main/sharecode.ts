@@ -42,7 +42,10 @@ export function decodeShare(code: string, knownTweaks: Set<string>): SharePayloa
         background: bg,
         aggressive: bool('aggressive'),
         pauseServices: bool('pauseServices'),
-        flushDns: bool('flushDns')
+        flushDns: bool('flushDns'),
+        keepAwake: bool('keepAwake'),
+        efficiency: bool('efficiency'),
+        preferPCores: bool('preferPCores')
       },
       pauseList: list(gm.pauseList),
       exclusions: list(gm.exclusions)

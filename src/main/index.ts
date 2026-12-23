@@ -37,6 +37,7 @@ import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl }
 import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
 import { countSpikes, pingStats } from '@shared/netstats'
 import { advise } from '@shared/advice'
+import { USEFUL_TOOLS } from '@shared/catalog-meta'
 import type { MatchPing, NetworkState, SystemInfo } from '@shared/types'
 
 const hidden = process.argv.includes('--hidden')
@@ -349,6 +350,7 @@ async function gameViews(): Promise<GameView[]> {
           disableFso: !!st?.disableFso,
           highPerfGpu: !!st?.highPerfGpu,
           netPriority: !!st?.netPriority,
+          classicHeap: !!st?.classicHeap,
           gameModeTrigger: !noTrigger.has(g.id)
         }
       }
@@ -776,7 +778,7 @@ const api: TachyonApi = {
   copy: async (text) => clipboard.writeText(text),
   paste: async () => clipboard.readText(),
   openExternal: async (url) => {
-    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url) || EXTERNAL_PAGES.includes(url)) await shell.openExternal(url)
+    if (/^https:\/\/(github\.com|learn\.microsoft\.com)\//.test(url) || EXTERNAL_PAGES.includes(url) || USEFUL_TOOLS.some((t) => t.url === url)) await shell.openExternal(url)
   },
   windowControl: async (action) => {
     if (!win || win.isDestroyed()) return
@@ -797,7 +799,7 @@ const api: TachyonApi = {
 }
 
 function labelFor(k: string): string {
-  return { highPriority: 'high CPU priority', disableFso: 'fullscreen optimizations off', highPerfGpu: 'high-performance GPU', netPriority: 'network priority' }[k] ?? k
+  return { highPriority: 'high CPU priority', disableFso: 'fullscreen optimizations off', highPerfGpu: 'high-performance GPU', netPriority: 'network priority', classicHeap: 'the classic memory allocator' }[k] ?? k
 }
 
 for (const m of API_METHODS) {
@@ -946,7 +948,7 @@ async function uninstallCleanup(keepTweaks: boolean): Promise<void> {
   if (keepTweaks) return
   for (const g of allGames()) {
     if (!g.exe) continue
-    for (const key of ['highPriority', 'disableFso', 'highPerfGpu', 'netPriority'] as const) await tryTo(() => setGameTweak(g.exe!, key, false))
+    for (const key of ['highPriority', 'disableFso', 'highPerfGpu', 'netPriority', 'classicHeap'] as const) await tryTo(() => setGameTweak(g.exe!, key, false))
   }
   if (store.network.get().dnsBackup) await tryTo(() => undoDnsChoice())
   await tryTo(() => runTweaks(Object.keys(store.backups.get()), 'revert'))

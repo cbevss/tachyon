@@ -14,6 +14,9 @@ const LAUNCHER: Record<Launcher, string> = {
   ubisoft: 'Ubisoft Connect',
   gog: 'GOG',
   xbox: 'Xbox',
+  rockstar: 'Rockstar',
+  fivem: 'FiveM',
+  roblox: 'Roblox',
   custom: 'Added by you',
   other: 'Other'
 }
@@ -27,6 +30,11 @@ const COLS: { key: keyof GameTweakState; title: string; help: string }[] = [
     key: 'netPriority',
     title: 'Network priority',
     help: 'Tags the game’s packets as high priority (DSCP 46), so your router and Wi-Fi send them ahead of downloads and streams on the same connection.'
+  },
+  {
+    key: 'classicHeap',
+    title: 'Classic memory allocator',
+    help: 'Experimental. Starts the game on the older Windows memory allocator instead of the segment heap, which some games run smoother on. Most desktop games already use it, so expect no change in those. Turn it off if the game uses more memory or misbehaves.'
   }
 ]
 
@@ -64,7 +72,7 @@ export function Games(): React.JSX.Element {
     <div className="games">
       <PageHead
         title="Games"
-        lede="Found in Steam, Epic, Riot, Battle.net, EA, Ubisoft and GOG. Settings here apply to one game at a time."
+        lede="Found in Steam, Epic, Riot, Battle.net, EA, Ubisoft, GOG, Rockstar, the Xbox app, Roblox and FiveM. Settings here apply to one game at a time."
         actions={
           <>
             <Button icon={<RefreshCw size={15} />} busy={scanning} onClick={() => void rescan()}>

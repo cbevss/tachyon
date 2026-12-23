@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Copy, Eraser, Gamepad2, Gauge, Stethoscope, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, Wifi, X, Zap } from 'lucide-react'
+import { Copy, Eraser, Gamepad2, Gauge, Stethoscope, Library, Minus, Rocket, Settings, Share2, SlidersHorizontal, Square, Wifi, Wrench, X, Zap } from 'lucide-react'
 import { api } from './bridge'
 import { AppProvider, useApp, type PageId } from './state'
 import { Button, ConfirmHost, Toasts } from './ui'
@@ -14,6 +14,7 @@ import { GameModePage } from './pages/GameMode'
 import { Games } from './pages/Games'
 import { Boosts } from './pages/Boosts'
 import { Startup } from './pages/Startup'
+import { Tools } from './pages/Tools'
 import { Profiles } from './pages/Profiles'
 import { SettingsPage } from './pages/Settings'
 
@@ -27,6 +28,7 @@ const NAV: { id: PageId; title: string; icon: typeof Gauge }[] = [
   { id: 'games', title: 'Games', icon: Library },
   { id: 'boosts', title: 'Boost-Ups', icon: Zap },
   { id: 'startup', title: 'Startup apps', icon: Rocket },
+  { id: 'tools', title: 'Useful tools', icon: Wrench },
   { id: 'profiles', title: 'Profiles & sharing', icon: Share2 },
   { id: 'settings', title: 'Settings', icon: Settings }
 ]
@@ -105,6 +107,7 @@ function Shell(): React.JSX.Element {
           {page === 'games' && <Games />}
           {page === 'boosts' && <Boosts />}
           {page === 'startup' && <Startup />}
+          {page === 'tools' && <Tools />}
           {page === 'profiles' && <Profiles />}
           {page === 'settings' && <SettingsPage />}
         </div>

@@ -1,4 +1,4 @@
-// Finds installed games (Steam, Epic, Riot, Battle.net, EA, Ubisoft, GOG) and manages
+// Finds installed games (Steam, Epic, Riot, Battle.net, EA, Ubisoft, GOG, Rockstar, Xbox, Roblox, FiveM) and manages
 // per-game Windows settings: CPU priority, fullscreen optimizations and GPU preference.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
@@ -8,7 +8,7 @@ import { ps, psq } from './ps'
 
 /** Executables that live in game folders but are not the game. */
 const HELPER_RE =
-  /(unins\d*|uninstall|crash|report|redist|vc_?redist|dxsetup|directx|setup|installer|easyanticheat|eac_|beservice|battleye|cefsharp|helper|updater|update|prereq|dotnet|vcredist|ue4prereq|launcherpatcher|bugsplat|crs-handler|webhelper|overlay|benchmark|server|editor|touchup|activation|cleanup|7za?|repair|unitycrashhandler)/i
+  /(unins\d*|uninstall|crash|report|redist|vc_?redist|dxsetup|directx|setup|installer|easyanticheat|eac_|beservice|battleye|cefsharp|helper|updater|update|prereq|dotnet|vcredist|ue4prereq|launcherpatcher|bugsplat|crs-handler|webhelper|overlay|benchmark|server|editor|touchup|activation|cleanup|7za?|repair|unitycrashhandler|placeholderstub)/i
 
 /** Exe names that are always games, even when launched from an unknown folder. */
 export const KNOWN_GAME_EXES = new Set(
@@ -251,7 +251,8 @@ const PUBLISHERS: { re: RegExp; launcher: Launcher; skip: RegExp }[] = [
   { re: /blizzard/i, launcher: 'battlenet', skip: /^battle\.net$/i },
   { re: /electronic arts|^ea$/i, launcher: 'ea', skip: /^ea( app|desktop)?$|origin/i },
   { re: /ubisoft/i, launcher: 'ubisoft', skip: /ubisoft connect|uplay/i },
-  { re: /gog\.com/i, launcher: 'gog', skip: /galaxy/i }
+  { re: /gog\.com/i, launcher: 'gog', skip: /galaxy/i },
+  { re: /rockstar/i, launcher: 'rockstar', skip: /launcher|social club/i }
 ]
 
 async function uninstallEntries(): Promise<{ steamPath?: string; entries: UninstallEntry[] }> {
@@ -262,7 +263,7 @@ async function uninstallEntries(): Promise<{ steamPath?: string; entries: Uninst
       foreach ($k in (Get-SubKeyNames $root)) {
         $p = "$root\$k"
         $pub = (Read-Reg $p 'Publisher').value
-        if (-not $pub -or $pub -notmatch 'riot|blizzard|electronic arts|^ea$|ubisoft|gog') { continue }
+        if (-not $pub -or $pub -notmatch 'riot|blizzard|electronic arts|^ea$|ubisoft|gog|rockstar') { continue }
         $loc = (Read-Reg $p 'InstallLocation').value
         $name = (Read-Reg $p 'DisplayName').value
         if (-not $loc -or -not $name) { continue }
@@ -275,9 +276,58 @@ async function uninstallEntries(): Promise<{ steamPath?: string; entries: Uninst
   return { steamPath: r?.steam ?? undefined, entries: r?.entries ?? [] }
 }
 
+/** Xbox app and PC Game Pass games, from the XboxGames folder on each drive. Games kept only in the locked WindowsApps folder cannot be read. */
+function xboxGames(): GameEntry[] {
+  const out: GameEntry[] = []
+  for (const letter of 'CDEFGHIJKLMNOPQRSTUVWXYZ') {
+    const root = `${letter}:\\XboxGames`
+    if (!existsSync(root)) continue
+    let names: string[] = []
+    try {
+      names = readdirSync(root)
+    } catch {
+      continue
+    }
+    for (const n of names) {
+      const content = join(root, n, 'Content')
+      if (/^gamesave$/i.test(n) || NOT_GAMES.test(n) || !existsSync(content)) continue
+      // A folder with no game file in it is a placeholder for something installed elsewhere.
+      const exe = findGameExe(content, n)
+      if (exe) out.push({ id: gameId('xbox', content), name: n, launcher: 'xbox', installDir: content, exe })
+    }
+  }
+  return out
+}
+
+/** Roblox and FiveM install into the user's own folder and never appear in a launcher's library. */
+function userFolderGames(): GameEntry[] {
+  const out: GameEntry[] = []
+  const local = process.env.LOCALAPPDATA
+  const bases = [local && join(local, 'Roblox', 'Versions'), join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Roblox', 'Versions')]
+  for (const base of bases) {
+    if (!base || !existsSync(base)) continue
+    try {
+      // Roblox keeps one folder per version; the newest one holding the player is the game.
+      const exe = readdirSync(base)
+        .map((d) => join(base, d, 'RobloxPlayerBeta.exe'))
+        .filter((p) => existsSync(p))
+        .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]
+      if (exe) {
+        out.push({ id: gameId('roblox', base), name: 'Roblox', launcher: 'roblox', installDir: base, exe })
+        break
+      }
+    } catch {
+      /* unreadable folder */
+    }
+  }
+  const fivem = local && join(local, 'FiveM')
+  if (fivem && existsSync(join(fivem, 'FiveM.exe'))) out.push({ id: gameId('fivem', fivem), name: 'FiveM', launcher: 'fivem', installDir: fivem, exe: join(fivem, 'FiveM.exe') })
+  return out
+}
+
 export async function detectGames(): Promise<GameEntry[]> {
   const { steamPath, entries } = await uninstallEntries()
-  const games: GameEntry[] = [...steamGames(steamPath), ...epicGames()]
+  const games: GameEntry[] = [...steamGames(steamPath), ...epicGames(), ...xboxGames(), ...userFolderGames()]
   for (const e of entries) {
     const pub = PUBLISHERS.find((p) => p.re.test(e.publisher))
     if (!pub || pub.skip.test(e.name) || NOT_GAMES.test(e.name) || !existsSync(e.dir)) continue
@@ -341,7 +391,7 @@ export const QOS_OFF = String.raw`
 
 export async function readGameTweaks(exes: string[]): Promise<Record<string, Omit<GameTweakState, 'gameModeTrigger'>>> {
   if (!exes.length) return {}
-  const r = await ps.run<Record<string, { hp: boolean; fso: boolean; gpu: boolean; qos: boolean }>>(String.raw`
+  const r = await ps.run<Record<string, { hp: boolean; fso: boolean; gpu: boolean; qos: boolean; heap: boolean }>>(String.raw`
     $qos = @()
     try { $qos = @(Get-NetQosPolicy -ErrorAction Stop | Where-Object { $_.Name -like '${QOS_PREFIX}*' } | ForEach-Object { $n = $_.AppPathNameMatchCondition; if (-not $n) { $n = $_.AppPathName }; ([string]$n).ToLowerInvariant() }) } catch {}
     $out = @{}
@@ -352,19 +402,25 @@ export async function readGameTweaks(exes: string[]): Promise<Record<string, Omi
       $fso = ($l.exists -and ([string]$l.value) -match '${FSO_FLAG}')
       $g = Read-Reg '${GPU_PREFS}' $exe
       $gpu = ($g.exists -and ([string]$g.value) -match 'GpuPreference=2;')
-      $out[$exe] = @{ hp = $hp; fso = $fso; gpu = $gpu; qos = ($qos -contains $name.ToLowerInvariant()) }
+      $out[$exe] = @{ hp = $hp; fso = $fso; gpu = $gpu; qos = ($qos -contains $name.ToLowerInvariant()); heap = (Test-RegEq "${IFEO}\$name" 'FrontEndHeapDebugOptions' 4) }
     }
     return $out`)
   const out: Record<string, Omit<GameTweakState, 'gameModeTrigger'>> = {}
   for (const exe of exes) {
     const v = r?.[exe]
-    out[exe] = { highPriority: !!v?.hp, disableFso: !!v?.fso, highPerfGpu: !!v?.gpu, netPriority: !!v?.qos }
+    out[exe] = { highPriority: !!v?.hp, disableFso: !!v?.fso, highPerfGpu: !!v?.gpu, netPriority: !!v?.qos, classicHeap: !!v?.heap }
   }
   return out
 }
 
-export async function setGameTweak(exe: string, key: 'highPriority' | 'disableFso' | 'highPerfGpu' | 'netPriority', on: boolean): Promise<void> {
+export async function setGameTweak(exe: string, key: 'highPriority' | 'disableFso' | 'highPerfGpu' | 'netPriority' | 'classicHeap', on: boolean): Promise<void> {
   const name = basename(exe)
+  if (key === 'classicHeap') {
+    // Bit 0x04 of FrontEndHeapDebugOptions opts one program out of the segment heap. Windows reads it when the program starts.
+    const path = psq(`${IFEO}\\${name}`)
+    await ps.run(on ? `Write-Reg ${path} 'FrontEndHeapDebugOptions' 'DWord' 4; return $true` : `Remove-Reg ${path} 'FrontEndHeapDebugOptions'; return $true`)
+    return
+  }
   if (key === 'netPriority') {
     await ps.run(`$Exe = ${psq(exe)}\n${on ? QOS_ON : QOS_OFF}`)
   } else if (key === 'highPriority') {

@@ -19,6 +19,17 @@ const ACTIONS: { key: Exclude<keyof GameModeActions, 'background'>; title: strin
   { key: 'purgeStandby', title: 'Free standby memory at start', help: 'Hands the game a clean pool of free memory.' },
   { key: 'pauseServices', title: 'Pause update and indexing services', help: 'Windows Update, BITS, Delivery Optimization, Search and SysMain. They resume when you stop.' },
   { key: 'flushDns', title: 'Flush DNS at start', help: 'Avoids stale server addresses on first connect.' },
+  { key: 'keepAwake', title: 'Keep the PC and screen awake', help: 'No sleep or screen-off while the game runs, even if you only use a controller.' },
+  {
+    key: 'efficiency',
+    title: 'Efficiency mode for lowered apps',
+    help: 'Apps whose priority is lowered also go into Windows efficiency mode: lower clocks, and the efficiency cores on processors that have them. Only applies when background apps are set to “Lower their priority”.'
+  },
+  {
+    key: 'preferPCores',
+    title: 'Keep the game on the fast cores',
+    help: 'On processors with performance and efficiency cores, the game’s threads prefer the performance cores. Does nothing on processors where every core is the same.'
+  },
   { key: 'aggressive', title: 'Treat every other windowed app as background', help: 'Not only the pause list. Apps on the never-touch list are still left alone.' }
 ]
 

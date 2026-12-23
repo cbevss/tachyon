@@ -92,6 +92,43 @@ function Assert-Native([string]$file, [string[]]$argv) {
   return $r.out
 }
 
+# --- Lists of registry "wants": @{ path; name; kind; value }, where a $null value means "not there" ---
+function Test-RegWants($wants) {
+  foreach ($w in @($wants)) {
+    $r = Read-Reg $w.path $w.name
+    if ($null -eq $w.value) { if ($r.exists) { return $false } }
+    elseif (-not $r.exists -or ([string]$r.value) -ne ([string]$w.value)) { return $false }
+  }
+  return $true
+}
+function Set-RegWants($wants) {
+  $saved = @()
+  foreach ($w in @($wants)) {
+    $saved += @{ path = $w.path; name = $w.name; prev = (Read-Reg $w.path $w.name) }
+    if ($null -eq $w.value) { Remove-Reg $w.path $w.name } else { Write-Reg $w.path $w.name $w.kind $w.value }
+  }
+  return @{ items = $saved }
+}
+function Restore-RegWants($state) {
+  if ($null -eq $state) { return }
+  foreach ($i in @($state.items)) { Restore-Reg $i.path $i.name $i.prev }
+}
+# The switch Task Manager's Startup tab flips, for an app that registered itself under Run. Nothing when it has not.
+function Get-StartupWant([string]$name) {
+  if (-not (Read-Reg 'HKCU\Software\Microsoft\Windows\CurrentVersion\Run' $name).exists) { return @() }
+  $p = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+  $cur = Read-Reg $p $name
+  $v = '030000000000000000000000'
+  # Already off (an odd first byte), whoever did it: keep the value as it is.
+  if ($cur.exists -and "$($cur.kind)" -eq 'Binary' -and ([string]$cur.value).Length -ge 2 -and ([Convert]::ToInt32(([string]$cur.value).Substring(0, 2), 16) % 2) -eq 1) { $v = [string]$cur.value }
+  return @(@{ path = $p; name = $name; kind = 'Binary'; value = $v })
+}
+# Which graphics chip Windows gives an app on PCs with two: 1 power saving, 2 high performance.
+function Get-GpuWant([string]$exe, [int]$pref) {
+  if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { return @() }
+  return @(@{ path = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences'; name = $exe; kind = 'String'; value = "GpuPreference=$pref;" })
+}
+
 # --- Services ---
 function Get-SvcStart([string]$name) {
   $r = Read-Reg "HKLM\SYSTEM\CurrentControlSet\Services\$name" 'Start'

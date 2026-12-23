@@ -75,7 +75,11 @@ const f = isWin
       AdjustTokenPrivileges: advapi32!.func(
         'BOOL __stdcall AdjustTokenPrivileges(HANDLE token, BOOL disableAll, TOKEN_PRIVILEGES *state, DWORD len, void *prev, void *retLen)'
       ),
-      EmptyWorkingSet: psapi!.func('BOOL __stdcall EmptyWorkingSet(HANDLE h)')
+      EmptyWorkingSet: psapi!.func('BOOL __stdcall EmptyWorkingSet(HANDLE h)'),
+      SetProcessInformation: kernel32!.func('BOOL __stdcall SetProcessInformation(HANDLE h, int cls, uint32_t *info, DWORD size)'),
+      GetSystemCpuSetInformation: kernel32!.func('BOOL __stdcall GetSystemCpuSetInformation(uint8_t *info, uint32_t len, _Out_ uint32_t *returned, HANDLE process, uint32_t flags)'),
+      SetProcessDefaultCpuSets: kernel32!.func('BOOL __stdcall SetProcessDefaultCpuSets(HANDLE h, uint32_t *ids, uint32_t count)'),
+      SetThreadExecutionState: kernel32!.func('uint32_t __stdcall SetThreadExecutionState(uint32_t flags)')
     }
   : null
 
@@ -86,6 +90,7 @@ const PROCESS_SET_INFORMATION = 0x0200
 const PROCESS_QUERY_INFORMATION = 0x0400
 const PROCESS_SUSPEND_RESUME = 0x0800
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+const PROCESS_SET_LIMITED_INFORMATION = 0x2000
 const INVALID_HANDLE = 0xffffffffffffffffn
 
 export const PRIORITY = {
@@ -171,6 +176,43 @@ export function setPriority(pid: number, cls: number): boolean {
 }
 
 /** Pids that own a visible, titled top-level window. */
+/** Windows efficiency mode (EcoQoS): the process runs at lower clocks and, on hybrid processors, on the efficiency cores. Off hands the decision back to Windows. */
+export function setEfficiencyMode(pid: number, on: boolean): boolean {
+  // PROCESS_POWER_THROTTLING_STATE { Version = 1, ControlMask, StateMask }, where bit 1 is execution speed.
+  return withProcess(pid, PROCESS_SET_INFORMATION, (h) => !!f!.SetProcessInformation(h, 4, on ? [1, 1, 1] : [1, 0, 0], 12)) ?? false
+}
+
+/** CPU set ids of the fastest cores on a processor with two kinds of cores. undefined when every core is the same kind. */
+export function performanceCpuSets(): number[] | undefined {
+  if (!f) return undefined
+  const buf = Buffer.alloc(32 * 1024)
+  const got = [0]
+  if (!f.GetSystemCpuSetInformation(buf, buf.length, got, null, 0)) return undefined
+  // SYSTEM_CPU_SET_INFORMATION: Size at 0, Type at 4, Id at 8, EfficiencyClass at 18.
+  const sets: { id: number; eff: number }[] = []
+  for (let o = 0; o + 20 <= got[0]; ) {
+    const size = buf.readUInt32LE(o)
+    if (size < 20) break
+    if (buf.readUInt32LE(o + 4) === 0) sets.push({ id: buf.readUInt32LE(o + 8), eff: buf.readUInt8(o + 18) })
+    o += size
+  }
+  if (!sets.length) return undefined
+  const max = Math.max(...sets.map((s) => s.eff))
+  if (sets.every((s) => s.eff === max)) return undefined
+  return sets.filter((s) => s.eff === max).map((s) => s.id)
+}
+
+/** Sets the cores a process's threads prefer. null clears the preference. Windows can still use other cores when these are full. */
+export function setCpuSets(pid: number, ids: number[] | null): boolean {
+  return withProcess(pid, PROCESS_SET_LIMITED_INFORMATION, (h) => !!f!.SetProcessDefaultCpuSets(h, ids && ids.length ? ids : null, ids?.length ?? 0)) ?? false
+}
+
+/** Keeps the PC and the display from sleeping until called with false. Tied to this process: it ends if Tachyon does. */
+export function keepAwake(on: boolean): void {
+  // ES_CONTINUOUS, plus ES_SYSTEM_REQUIRED and ES_DISPLAY_REQUIRED.
+  f?.SetThreadExecutionState(on ? 0x80000003 : 0x80000000)
+}
+
 export function windowedPids(): Set<number> {
   const pids = new Set<number>()
   if (!f) return pids

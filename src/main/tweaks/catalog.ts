@@ -132,6 +132,63 @@ function irqPriority(kinds: string): Pick<TweakDef, 'applicable' | 'script'> {
   }
 }
 
+/**
+ * A tweak made of registry values that are worked out on this PC. `wants` is PowerShell that adds to
+ * $wants (see Test-RegWants in the prelude). With no `applicable`, it applies when there is anything to set.
+ */
+function wantsTweak(wants: string, applicable?: string, undo = ''): Pick<TweakDef, 'applicable' | 'script'> {
+  const build = `$wants = @()\n${wants}\n`
+  return {
+    applicable: applicable ?? `${build}return ($wants.Count -gt 0)`,
+    script: {
+      check: `${build}return (Test-RegWants $wants)`,
+      apply: `${build}return (Set-RegWants $wants)`,
+      revert: `if ($null -ne $State) { Restore-RegWants $State; return }\n${undo}`
+    }
+  }
+}
+
+/** Values in the graphics driver's own registry key, for one vendor's cards. `create` also writes values the driver has not defined. */
+function gpuDriverValues(vendor: string, values: Record<string, number>, create = false): Pick<TweakDef, 'applicable' | 'script'> {
+  const table = Object.entries(values)
+    .map(([k, v]) => `'${k}' = ${v}`)
+    .join('; ')
+  const wants = String.raw`
+    $vals = [ordered]@{ ${table} }
+    foreach ($s in (Get-SubKeyNames '${DISPLAY_CLASS}' | Where-Object { $_ -match '^\d{4}$' })) {
+      $p = "${DISPLAY_CLASS}\$s"
+      if (([string](Read-Reg $p 'ProviderName').value) -notmatch '${vendor}') { continue }
+      foreach ($n in $vals.Keys) {
+        if (${create ? '$true' : '(Read-Reg $p $n).exists'}) { $wants += @{ path = $p; name = $n; kind = 'DWord'; value = $vals[$n] } }
+      }
+    }`
+  const applicable = create
+    ? String.raw`
+    foreach ($s in (Get-SubKeyNames '${DISPLAY_CLASS}' | Where-Object { $_ -match '^\d{4}$' })) {
+      if (([string](Read-Reg "${DISPLAY_CLASS}\$s" 'ProviderName').value) -match '${vendor}') { return $true }
+    }
+    return $false`
+    : undefined
+  return wantsTweak(wants, applicable, create ? `$wants = @()\n${wants}\nforeach ($w in $wants) { Remove-Reg $w.path $w.name }` : '')
+}
+
+/** A recording app: on the game's graphics card, and started above normal priority. */
+function captureApp(find: string, exeNames: string[]): Pick<TweakDef, 'applicable' | 'script'> {
+  const wants = String.raw`
+    ${find}
+    foreach ($exe in $exes) {
+      if (-not (Test-Path -LiteralPath $exe)) { continue }
+      $wants += @(Get-GpuWant $exe 2)
+      $wants += @{ path = "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$([IO.Path]::GetFileName($exe))\PerfOptions"; name = 'CpuPriorityClass'; kind = 'DWord'; value = 6 }
+    }`
+  const undo = exeNames
+    .map((n) => `Remove-Reg 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\${n}\\PerfOptions' 'CpuPriorityClass'`)
+    .join('\n')
+  return wantsTweak(wants, `${find}\nreturn (@($exes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0)`, `$wants = @()\n${wants}\nforeach ($w in $wants) { if ($w.kind -eq 'String') { Remove-Reg $w.path $w.name } }\n${undo}`)
+}
+
+const ADOBE_SERVICES = `$adobe = [ordered]@{ AdobeARMservice = 4; AdobeUpdateService = 4; AGSService = 3; AGMService = 3 }`
+
 /** Builds a script tweak that sets one power setting (AC) on the active plan. */
 /** Some plan settings do not exist on some CPUs or chipsets; those tweaks show as not available. */
 function planSettingExists(sub: string, setting: string): string {
@@ -1326,7 +1383,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.edge',
-    category: 'privacy',
+    category: 'apps',
     title: 'Stop Edge running in the background',
     description: 'Turns off Startup Boost and background mode, so Microsoft Edge uses no RAM or CPU when its window is closed.',
     impact: 2,
@@ -2475,7 +2532,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.edgedata',
-    category: 'privacy',
+    category: 'apps',
     title: 'Quiet Microsoft Edge',
     description: 'Turns off the extras Edge runs alongside browsing: diagnostic data, personalised ads from your history, the shopping assistant, the sidebar, feature recommendations and the desktop shortcut it puts back after every update.',
     impact: 1,
@@ -2493,7 +2550,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.chrome',
-    category: 'privacy',
+    category: 'apps',
     title: 'Stop Chrome running in the background',
     description: 'Stops Google Chrome from staying in memory after you close its last window, where its extensions and notifications keep running while you play.',
     impact: 1,
@@ -2881,7 +2938,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.edgenag',
-    category: 'privacy',
+    category: 'apps',
     title: 'Stop Edge promoting itself',
     description: 'Skips Edge’s first-run screens, stops it asking to be your default browser, hides Microsoft Rewards and removes the news feed from its new tab page.',
     impact: 1,
@@ -2897,7 +2954,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.firefox',
-    category: 'privacy',
+    category: 'apps',
     title: 'Turn off Firefox telemetry',
     description: 'Stops Firefox from sending usage data to Mozilla and from running studies that change settings remotely.',
     impact: 1,
@@ -2911,7 +2968,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.office',
-    category: 'privacy',
+    category: 'apps',
     title: 'Turn off Microsoft Office telemetry',
     description: 'Stops Word, Excel and the other Office apps from logging how you use them and uploading it in the background.',
     impact: 1,
@@ -3527,7 +3584,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.brave',
-    category: 'privacy',
+    category: 'apps',
     title: 'Quiet Brave',
     description: 'Turns off the extras Brave adds to the browser: Rewards, Wallet, VPN prompts, Leo AI, Talk and News.',
     impact: 1,
@@ -3544,7 +3601,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.chromeai',
-    category: 'privacy',
+    category: 'apps',
     title: 'Turn off AI features in Chrome',
     description: 'Turns off Gemini, Help me write, AI history search, tab compare and AI themes in Chrome, and stops Chrome downloading its on-device AI model, which takes several gigabytes of disk.',
     impact: 1,
@@ -3564,7 +3621,7 @@ export const TWEAKS: TweakDef[] = [
   },
   {
     id: 'privacy.edgeai',
-    category: 'privacy',
+    category: 'apps',
     title: 'Turn off AI features in Edge',
     description: 'Stops Copilot in Edge reading the page you are on, and turns off AI history search, the inline writing helper, AI themes and Edge’s on-device AI model download.',
     impact: 1,
@@ -4122,6 +4179,208 @@ export const TWEAKS: TweakDef[] = [
         foreach ($i in @($State.items)) { Restore-Reg $i.path $i.name $i.prev }`
     }
   },
+  /* ============================== ADDED IN 2.2: APPS, GRAPHICS DRIVERS, PROCESSOR ============================== */
+  {
+    id: 'apps.steam',
+    category: 'apps',
+    title: 'Keep Steam out of the way',
+    description:
+      'Stops Steam opening when you sign in, and on PCs with two graphics chips moves its built-in browser (the store, friends list and overlay pages) to the power-saving one, so it stops taking video memory from the game. Steam still opens when you start it or one of its games.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    inherent: true,
+    ...wantsTweak(
+      String.raw`
+      $steam = [string](Read-Reg 'HKCU\Software\Valve\Steam' 'SteamPath').value
+      if (-not $steam) { $steam = [string](Read-Reg 'HKLM\SOFTWARE\WOW6432Node\Valve\Steam' 'InstallPath').value }
+      $wants += @(Get-StartupWant 'Steam')
+      if ($steam) { foreach ($d in 'cef.win64', 'cef.win7x64') { $wants += @(Get-GpuWant (Join-Path ($steam -replace '/', '\') "bin\cef\$d\steamwebhelper.exe") 1) } }`,
+      String.raw`return [bool]((Read-Reg 'HKCU\Software\Valve\Steam' 'SteamPath').exists -or (Read-Reg 'HKLM\SOFTWARE\WOW6432Node\Valve\Steam' 'InstallPath').exists)`
+    )
+  },
+  {
+    id: 'apps.discord',
+    category: 'apps',
+    title: 'Stop Discord opening at sign-in',
+    description:
+      'Turns off Discord’s entry in the Windows startup list, so it and its updater no longer load every time you sign in. Discord starts, and updates, when you open it. This is the same switch as the Startup tab in Task Manager.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    inherent: true,
+    ...wantsTweak(String.raw`$wants += @(Get-StartupWant 'Discord')`, String.raw`return (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Discord\Update.exe'))`)
+  },
+  {
+    id: 'apps.spotify',
+    category: 'apps',
+    title: 'Keep Spotify out of the way',
+    description:
+      'Stops Spotify opening when you sign in, and on PCs with two graphics chips draws its window on the power-saving one, leaving the fast card to the game. Applies to Spotify installed from spotify.com, not the Microsoft Store version.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    inherent: true,
+    ...wantsTweak(
+      String.raw`
+      $wants += @(Get-StartupWant 'Spotify')
+      $wants += @(Get-GpuWant (Join-Path $env:APPDATA 'Spotify\Spotify.exe') 1)`,
+      String.raw`return (Test-Path -LiteralPath (Join-Path $env:APPDATA 'Spotify\Spotify.exe'))`
+    )
+  },
+  {
+    id: 'apps.obs',
+    category: 'apps',
+    title: 'Give OBS Studio room to record',
+    description:
+      'Runs OBS on the high-performance graphics card, the one your game draws on, so capturing a frame does not mean copying it between two cards. Also starts OBS above normal priority, so the recording or stream keeps up when the game fills the processor.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    ...captureApp(
+      String.raw`
+      $obs = [string](Read-Reg 'HKLM\SOFTWARE\OBS Studio' '').value
+      if (-not $obs) { $obs = Join-Path $env:ProgramFiles 'obs-studio' }
+      $exes = @((Join-Path $obs 'bin\64bit\obs64.exe'))`,
+      ['obs64.exe']
+    )
+  },
+  {
+    id: 'apps.streamlabs',
+    category: 'apps',
+    title: 'Give Streamlabs room to record',
+    description:
+      'Runs Streamlabs Desktop on the high-performance graphics card, the one your game draws on, and starts it above normal priority, so the stream keeps up when the game fills the processor.',
+    impact: 2,
+    risk: 'moderate',
+    reboot: false,
+    ...captureApp(
+      String.raw`$exes = @((Join-Path $env:ProgramFiles 'Streamlabs OBS\Streamlabs OBS.exe'), (Join-Path $env:ProgramFiles 'Streamlabs Desktop\Streamlabs Desktop.exe'))`,
+      ['Streamlabs OBS.exe', 'Streamlabs Desktop.exe']
+    )
+  },
+  {
+    id: 'apps.adobe',
+    category: 'apps',
+    title: 'Stop Adobe background services',
+    description:
+      'Turns off the Adobe update services and sets the Adobe licence-check services to start only when an Adobe app asks for them. Between them they run all day on a PC that has Acrobat or Creative Cloud installed, whether or not you open either.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: false,
+    warning: 'Acrobat and Creative Cloud stop updating themselves while this is on. Update them from inside the app, or turn this off first.',
+    applicable: `${ADOBE_SERVICES}\nforeach ($n in $adobe.Keys) { if ($null -ne (Get-SvcStart $n)) { return $true } }\nreturn $false`,
+    script: {
+      check: `${ADOBE_SERVICES}
+        $found = $false
+        foreach ($n in $adobe.Keys) { $s = Get-SvcStart $n; if ($null -ne $s) { $found = $true; if ($s -lt $adobe[$n]) { return $false } } }
+        return $found`,
+      apply: `${ADOBE_SERVICES}
+        $saved = @()
+        foreach ($n in $adobe.Keys) {
+          $s = Get-SvcStart $n
+          if ($null -eq $s) { continue }
+          $saved += @{ name = $n; start = $s }
+          if ($s -lt $adobe[$n]) { Set-SvcStart $n ([int]$adobe[$n]) $true }
+        }
+        return @{ items = $saved }`,
+      revert: `${ADOBE_SERVICES}
+        if ($null -ne $State) { foreach ($i in @($State.items)) { Set-SvcStart ([string]$i.name) ([int]$i.start) $false }; return }
+        foreach ($n in $adobe.Keys) { Set-SvcStart $n 2 $false }`
+    }
+  },
+  {
+    id: 'graphics.amdpower',
+    category: 'graphics',
+    title: 'Keep Radeon video blocks powered',
+    description:
+      'Stops the Radeon driver switching off the parts of the card that encode and decode video, and slowing their clocks, between uses. Recording, streaming and video in the background then start without the short wake-up. Only changes settings your driver already has. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    inherent: true,
+    ...gpuDriverValues('Advanced Micro Devices|AMD|ATI Tech', {
+      DisableVCEPowerGating: 1,
+      DisableSAMUPowerGating: 1,
+      DisableUVDPowerGatingDynamic: 1,
+      EnableUvdClockGating: 0,
+      EnableVceSwClockGating: 0,
+      PP_SclkDeepSleepDisable: 1
+    })
+  },
+  {
+    id: 'graphics.amdaspm',
+    category: 'graphics',
+    title: 'Turn off Radeon link power saving',
+    description:
+      'Stops the Radeon driver putting the card’s connection to the motherboard into its low-power states when the card is quiet. Waking that link takes a moment, which a few PCs show as a hitch. Uses a little more power at idle. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    inherent: true,
+    ...gpuDriverValues('Advanced Micro Devices|AMD|ATI Tech', { EnableAspmL0s: 0, EnableAspmL1: 0 })
+  },
+  {
+    id: 'graphics.nvpstate',
+    category: 'graphics',
+    title: 'Keep the NVIDIA card in its full power state',
+    description:
+      'Stops the NVIDIA driver dropping the card into lower power states between bursts of work, so it never has to climb back up when a frame arrives. Needs a restart.',
+    impact: 1,
+    risk: 'advanced',
+    reboot: true,
+    warning:
+      'The card stays at full power all the time, including on the desktop: it runs warmer, its fans may never stop, and it uses noticeably more electricity. On a laptop the battery drains much faster.',
+    ...gpuDriverValues('NVIDIA', { DisableDynamicPstate: 1 }, true)
+  },
+  {
+    id: 'graphics.nvdpc',
+    category: 'graphics',
+    title: 'Spread NVIDIA driver work across cores',
+    description:
+      'Lets the NVIDIA driver queue its follow-up work on whichever core took the interrupt instead of sending all of it to one core. On processors with many cores this can smooth out frame times. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    ...gpuDriverValues('NVIDIA', { RmGpsPsEnablePerCpuCoreDpc: 1 }, true)
+  },
+  {
+    id: 'graphics.nvhdcp',
+    category: 'graphics',
+    title: 'Turn off HDCP on NVIDIA cards',
+    description:
+      'Turns off the copy-protection handshake between an NVIDIA card and the monitor. It can cause black flickers and a short stutter when it re-checks the connection. Needs a restart.',
+    impact: 1,
+    risk: 'advanced',
+    reboot: true,
+    warning:
+      'Protected video stops playing or drops to low quality: Netflix, Disney+, Prime Video and other streaming apps, and Blu-ray players. Leave this off if you watch any of them on this PC.',
+    ...gpuDriverValues('NVIDIA', { RMHdcpKeyglobZero: 1 }, true)
+  },
+  {
+    id: 'power.throttle',
+    category: 'power',
+    title: 'Turn off processor throttle states',
+    description:
+      'Sets “Allow throttle states” to off on your current plan, so Windows never uses the old clock-throttling method to slow the processor. Modern processors rarely use it, so on most PCs this only rules it out.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: planSettingExists('SUB_PROCESSOR', 'THROTTLING'),
+    script: currentPlanSetting('SUB_PROCESSOR', 'THROTTLING', 0, 2)
+  },
+  {
+    id: 'power.eventproc',
+    category: 'power',
+    title: 'Turn off the power event processor',
+    description:
+      'Stops the Windows power manager’s background event processing, which wakes the processor now and then to handle power notifications. Other tuning tools include this; any gain is too small to measure on most PCs. Needs a restart.',
+    impact: 1,
+    risk: 'moderate',
+    reboot: true,
+    reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Power', name: 'EventProcessorEnabled', kind: 'DWord', value: 0, def: 1 }]
+  },
+
   /* ============================== DEBLOAT ============================== */
   {
     id: 'debloat.appraiser',

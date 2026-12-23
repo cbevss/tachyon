@@ -52,6 +52,8 @@ interface Touched {
   exe: string
   action: BackgroundAction
   prevPriority?: number
+  /** Put in efficiency mode as well as lowered. */
+  eco?: boolean
 }
 
 export interface Session {
@@ -63,6 +65,9 @@ export interface Session {
   services: string[]
   timer: boolean
   gamePrevPriority?: number
+  /** The game was told to prefer the fast cores. */
+  pinned?: boolean
+  awake?: boolean
 }
 
 const HELPER_RE = /(crash|report|helper|launcher|easyanticheat|beservice|battleye|webhelper|unitycrashhandler|cefprocess|bootstrap)/i
@@ -203,11 +208,18 @@ export class GameMode extends EventEmitter {
 
   private raiseGame(pid: number): void {
     const a = actionsFor(this.getSettings())
-    if (!a.gamePriority || !this.session) return
-    this.session.gamePrevPriority = native.getPriority(pid)
-    // Above normal is as far as this goes. At high priority a game that fills every core can
-    // starve input, audio and driver threads until the whole PC stops responding.
-    native.setPriority(pid, native.PRIORITY.aboveNormal)
+    if (!this.session) return
+    if (a.gamePriority) {
+      this.session.gamePrevPriority = native.getPriority(pid)
+      // Above normal is as far as this goes. At high priority a game that fills every core can
+      // starve input, audio and driver threads until the whole PC stops responding.
+      native.setPriority(pid, native.PRIORITY.aboveNormal)
+    }
+    if (a.preferPCores) {
+      // A preference, not a hard limit: Windows still spills onto the other cores when these are full.
+      const fast = native.performanceCpuSets()
+      this.session.pinned = !!fast && native.setCpuSets(pid, fast)
+    }
   }
 
   async activate(game: GameRef | undefined, manual: boolean): Promise<void> {
@@ -233,6 +245,11 @@ export class GameMode extends EventEmitter {
       step('Timer resolution', () => {
         native.holdTimerResolution(true)
         s.timer = true
+      })
+    if (a.keepAwake)
+      step('Keep the PC awake', () => {
+        native.keepAwake(true)
+        s.awake = true
       })
     this.persist(s)
 
@@ -283,6 +300,7 @@ export class GameMode extends EventEmitter {
       if (a.background === 'lower') {
         t.prevPriority = native.getPriority(p.pid)
         ok = native.setPriority(p.pid, native.PRIORITY.belowNormal)
+        if (ok && a.efficiency) t.eco = native.setEfficiencyMode(p.pid, true)
       } else if (a.background === 'suspend') ok = native.suspendProcess(p.pid)
       else if (a.background === 'close') ok = native.terminateProcess(p.pid)
       if (ok) s.touched.push(t)
@@ -350,7 +368,10 @@ export async function restoreSession(s: Session): Promise<void> {
   for (const t of s.touched) {
     if (t.action === 'suspend') native.resumeProcess(t.pid)
     else if (t.action === 'lower') native.setPriority(t.pid, t.prevPriority ?? native.PRIORITY.normal)
+    if (t.eco) native.setEfficiencyMode(t.pid, false)
   }
+  if (s.game && s.pinned) native.setCpuSets(s.game.pid, null)
+  if (s.awake) native.keepAwake(false)
   if (s.game && s.gamePrevPriority) native.setPriority(s.game.pid, s.gamePrevPriority)
   if (s.timer && !keepTimer) native.holdTimerResolution(false)
   const jobs: Promise<unknown>[] = []
