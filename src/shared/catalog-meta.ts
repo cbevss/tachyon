@@ -22,7 +22,7 @@ export const CATEGORIES: CategoryInfo[] = [
  * recommendations after an update; these are labelled so it is clear where they came from.
  * Replace the list with each release (tests check every id exists).
  */
-export const NEW_IN_THIS_VERSION: string[] = ['graphics.amdtasks']
+export const NEW_IN_THIS_VERSION: string[] = []
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [

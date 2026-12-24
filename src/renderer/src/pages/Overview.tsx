@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { ScanSearch } from 'lucide-react'
 import { CATEGORIES } from '@shared/catalog-meta'
 import { pcTraits } from '@shared/advice'
-import { api } from '../bridge'
+import type { ScanState } from '@shared/types'
+import { api, on as listen } from '../bridge'
 import { Cone, type ConeSegment } from '../components/Cone'
 import { ago, clock, fmtBytes, useApp } from '../state'
 import { Button } from '../ui'
@@ -107,6 +109,8 @@ export function Overview(): React.JSX.Element {
           </div>
         </div>
       </section>
+
+      <LastScan onOpen={() => go('checkup')} />
 
       <section className="readouts" aria-label="Live system readings">
         <div className="readout">
@@ -215,5 +219,37 @@ export function Overview(): React.JSX.Element {
         </section>
       </div>
     </div>
+  )
+}
+
+/** What the last scan found, or an invitation to run the first one. */
+function LastScan({ onOpen }: { onOpen: () => void }): React.JSX.Element | null {
+  const [state, setState] = useState<ScanState | null>(null)
+  useEffect(() => {
+    const load = (): void => void api.scanState().then(setState)
+    load()
+    return listen('scan', load)
+  }, [])
+  if (!state) return null
+
+  const open = state.report?.items.filter((i) => i.status === 'warn' && !i.fixed) ?? []
+  const n = open.length
+  const urgent = open.find((i) => i.urgent)
+  const [title, text, action] = state.progress
+    ? ['Scanning this PC', 'You can keep using Tachyon while it runs.', 'Watch']
+    : !state.report
+      ? ['This PC has not been scanned yet', 'A scan finds hidden problems in your hardware, drivers and settings, and fixes the ones it can.', 'Go to Checkup']
+      : n
+        ? [`${n} ${n === 1 ? 'problem' : 'problems'} found`, `${(urgent ?? open[0]).title}${n > 1 ? `, and ${n - 1} more` : ''}. Scanned ${ago(state.report.at).toLowerCase()}.`, n === 1 ? 'See it' : 'See them']
+        : ['No problems found', `Scanned ${ago(state.report.at).toLowerCase()}.`, 'See the report']
+  return (
+    <section className={`last-scan${n && !state.progress ? ' warn' : ''}`} aria-label="Last checkup">
+      <ScanSearch size={22} aria-hidden />
+      <div>
+        <h2>{title}</h2>
+        <p>{text}</p>
+      </div>
+      <Button onClick={onOpen}>{action}</Button>
+    </section>
   )
 }

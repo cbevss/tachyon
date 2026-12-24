@@ -5,7 +5,6 @@ import type {
   BloatResult,
   BloatTestResult,
   BloatView,
-  CheckItem,
   MatchPing,
   DnsResult,
   GameConnection,
@@ -23,6 +22,7 @@ import type {
   LiveStats,
   Profile,
   RunningProcess,
+  ScanState,
   SharePayload,
   StartupItem,
   SystemInfo,
@@ -87,7 +87,16 @@ export interface TachyonApi {
   bufferbloatTest(): Promise<BloatTestResult>
   matchHistory(): Promise<MatchPing[]>
 
-  checkup(): Promise<CheckItem[]>
+  /** The last report and any scan in progress; reading it starts nothing. */
+  scanState(): Promise<ScanState>
+  /** Reads and measures everything. Progress arrives through the 'scan' event. */
+  scan(): Promise<ScanState>
+  /** Carries out the repair a finding offers. Only the id crosses over; the steps stay in the main process. */
+  fixFinding(id: string): Promise<ScanState>
+  /** Notes that findings were dealt with another way, so the report shows it. */
+  markFixed(ids: string[], restart: boolean): Promise<ScanState>
+  undoRepair(id: string): Promise<ScanState>
+  openSettings(uri: string): Promise<void>
   setRefreshRate(device: string, hz: number): Promise<void>
   /** Removes CPU and disk priority overrides another tool pinned on these processes. */
   clearForcedPriority(exes: string[]): Promise<void>
@@ -111,7 +120,7 @@ export interface TachyonApi {
   restartPc(): Promise<void>
 }
 
-export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate' | 'netmon' | 'connection'
+export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate' | 'netmon' | 'connection' | 'scan'
 
 export const API_METHODS: (keyof TachyonApi)[] = [
   'systemInfo',
@@ -160,7 +169,12 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'gameConnections',
   'bufferbloatTest',
   'matchHistory',
-  'checkup',
+  'scanState',
+  'scan',
+  'fixFinding',
+  'markFixed',
+  'undoRepair',
+  'openSettings',
   'setRefreshRate',
   'clearForcedPriority',
   'bloatApps',

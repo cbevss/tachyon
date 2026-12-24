@@ -35,9 +35,12 @@ import * as updater from './updater'
 import * as net from './network'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl } from './debloat'
 import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
+import { runScan, stopScan } from './scan'
+import { runRepair, undoRepair, type StoredRepair } from './scan/fixes'
+import { UNDOABLE, type Finding } from './scan/judge'
 import { countSpikes, pingStats } from '@shared/netstats'
 import { advise } from '@shared/advice'
-import type { MatchPing, NetworkState, SystemInfo } from '@shared/types'
+import type { CheckItem, MatchPing, NetworkState, ScanProgress, ScanReport, ScanState, SystemInfo } from '@shared/types'
 
 const hidden = process.argv.includes('--hidden')
 // The uninstaller starts Tachyon this way to put Windows back before the files go.
@@ -78,7 +81,9 @@ const store = {
   activity: new JsonFile<ActivityEntry[]>(join(dataDir, 'activity.json'), []),
   session: new JsonFile<{ session: Session | null }>(join(dataDir, 'session.json'), { session: null }),
   network: new JsonFile<{ dnsBackup?: net.DnsBackup; dnsProvider?: string; matches?: MatchPing[] }>(join(dataDir, 'network.json'), {}),
-  debloat: new JsonFile<{ removed: Record<string, number> }>(join(dataDir, 'debloat.json'), { removed: {} })
+  debloat: new JsonFile<{ removed: Record<string, number> }>(join(dataDir, 'debloat.json'), { removed: {} }),
+  scan: new JsonFile<{ report: ScanReport | null }>(join(dataDir, 'scan.json'), { report: null }),
+  repairs: new JsonFile<{ done: StoredRepair[] }>(join(dataDir, 'repairs.json'), { done: [] })
 }
 
 // Built-in routines added by a newer version reach people who already have a saved list.
@@ -218,6 +223,71 @@ async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<Apply
     log(mode, `${mode === 'apply' ? 'Applied' : 'Reverted'} ${name}${failed ? ` (${failed} failed)` : ''}`, failed === 0)
   }
   return results
+}
+
+/* ---------------- System scan ---------------- */
+
+/** Findings of the scan made since Tachyon started, with the steps that fix them. A report read back from disk has none. */
+let findings = new Map<string, Finding>()
+let scanning: Promise<ScanState> | null = null
+let scanProgress: ScanProgress | null = null
+
+function scanState(): ScanState {
+  const report = store.scan.get().report
+  return {
+    report: report && { ...report, live: findings.size > 0 },
+    progress: scanProgress,
+    repairs: store.repairs.get().done.map(({ id, title, at, restart }) => ({ id, title, at, restart }))
+  }
+}
+
+function markFixed(ids: string[], restart: boolean): ScanState {
+  store.scan.update((s) => {
+    for (const i of s.report?.items ?? []) if (ids.includes(i.id)) i.fixed = restart ? 'restart' : 'now'
+  })
+  return scanState()
+}
+
+/** The ordinary checkup: the setup mistakes that cost the most, such as a wrong refresh rate or slow memory. */
+async function basicChecks(sys: SystemInfo): Promise<CheckItem[]> {
+  const [facts, startup] = await Promise.all([collectFacts(), listStartup().catch(() => [])])
+  facts.startupEnabled = startup.filter((i) => i.enabled).length
+  return evaluate(facts, statusCache, sys)
+}
+
+async function deepScan(): Promise<ScanState> {
+  const progress = (p: ScanProgress | null): void => {
+    scanProgress = p
+    emit('scan', p)
+  }
+  try {
+    progress({ done: 0, total: 1, now: 'Reading your changes', measuring: false })
+    await refreshStatus()
+    const sys = sysInfo ?? (await getSystemInfo())
+    const game = gameMode.status().game ?? gameMode.detect()
+    const report = await runScan({
+      ctx: {
+        laptop: sys.isLaptop,
+        cpu: sys.cpu,
+        tweaks: statusCache,
+        backups: new Set(Object.keys(store.backups.get())),
+        defs: TWEAKS,
+        games: allGames().map((g) => ({ name: g.name, dir: g.installDir, exe: g.exe ?? '' })),
+        now: new Date()
+      },
+      sys,
+      basics: () => basicChecks(sys),
+      game: game?.name ?? null,
+      progress
+    })
+    findings = new Map(report.items.map((i) => [i.id, i]))
+    store.scan.set({ report: { ...report, items: report.items.map(({ repair: _steps, ...i }) => i) } })
+    const found = report.items.filter((i) => i.status === 'warn').length
+    log('system', `Scanned this PC: ${report.checks.toLocaleString('en-US')} checks, ${found ? `${found} problem${found === 1 ? '' : 's'}` : 'no problems'}`)
+  } finally {
+    progress(null)
+  }
+  return scanState()
 }
 
 /* ---------------- Network ---------------- */
@@ -719,12 +789,37 @@ const api: TachyonApi = {
   },
   matchHistory: async () => store.network.get().matches ?? [],
 
-  checkup: async () => {
-    if (!Object.keys(statusCache).length) await refreshStatus()
-    const sys = await getSystemInfo()
-    const [facts, startup] = await Promise.all([collectFacts(), listStartup().catch(() => [])])
-    facts.startupEnabled = startup.filter((i) => i.enabled).length
-    return evaluate(facts, statusCache, sys)
+  scanState: async () => scanState(),
+  scan: () => (scanning ??= deepScan().finally(() => (scanning = null))),
+  fixFinding: async (id) => {
+    const f = findings.get(id)
+    if (!f?.repair?.length) throw new Error('This report is from before Tachyon was last closed. Scan again, then fix it.')
+    await ensureRestorePoint()
+    const restart = f.fix?.kind === 'repair' && !!f.fix.restart
+    try {
+      const state = await runRepair(f.repair)
+      if (f.repair.every((s) => UNDOABLE.includes(s.do))) store.repairs.update((r) => void r.done.unshift({ id: randomUUID(), finding: id, title: f.title, at: Date.now(), steps: f.repair!, state, ...(restart ? { restart } : {}) }))
+    } catch (e) {
+      log('system', `Could not fix: ${f.title} (${(e as Error).message})`, false)
+      throw e
+    }
+    log('apply', `Fixed: ${f.title}`)
+    return markFixed([id], restart)
+  },
+  markFixed: async (ids, restart) => markFixed(ids, restart),
+  undoRepair: async (id) => {
+    const r = store.repairs.get().done.find((x) => x.id === id)
+    if (!r) throw new Error('That fix was already undone')
+    await undoRepair(r)
+    store.repairs.update((x) => (x.done = x.done.filter((y) => y.id !== id)))
+    store.scan.update((x) => {
+      for (const i of x.report?.items ?? []) if (i.id === r.finding) delete i.fixed
+    })
+    log('revert', `Undid the fix for: ${r.title}`)
+    return scanState()
+  },
+  openSettings: async (uri) => {
+    if (/^(ms-settings:[a-z-]+|windowsdefender:)$/.test(uri)) await shell.openExternal(uri)
   },
   clearForcedPriority: async (exes) => {
     const names = exes.filter((e) => /^[\w .()-]+$/.test(e))
@@ -1002,6 +1097,7 @@ app.on('before-quit', (e) => {
   matchMon.stop()
   globalShortcut.unregisterAll()
   updater.stopUpdater()
+  stopScan()
   ps.dispose()
 })
 

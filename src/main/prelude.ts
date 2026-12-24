@@ -426,6 +426,19 @@ function Get-AutologgerKeys {
   return $out
 }
 
+# Whether a part of Windows (a file under System32) still contains a setting's name. Tweak guides outlive the settings
+# they describe: a value this build of Windows never looks for does nothing.
+function Test-WindowsReads([string]$file, [string]$name) {
+  if ($null -eq $script:WindowsText) { $script:WindowsText = @{} }
+  if (-not $script:WindowsText.ContainsKey($file)) {
+    try { $script:WindowsText[$file] = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes("$env:SystemRoot\System32\$file")) } catch { $script:WindowsText[$file] = $null }
+  }
+  $t = $script:WindowsText[$file]
+  if ($null -eq $t) { return $true }
+  $wide = [Text.Encoding]::GetEncoding(28591).GetString([Text.Encoding]::Unicode.GetBytes($name))
+  return ($t.IndexOf($wide, [StringComparison]::Ordinal) -ge 0 -or $t.IndexOf($name, [StringComparison]::Ordinal) -ge 0)
+}
+
 function Test-Admin {
   ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 }

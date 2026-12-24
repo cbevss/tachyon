@@ -1,21 +1,7 @@
 // In-browser stand-in for the main process, so the interface can be designed and reviewed
 // without Electron. Never loaded inside the packaged app.
 import type { ApiEvent, Bridge, TachyonApi } from '@shared/api'
-import type {
-  ActivityEntry,
-  AppSettings,
-  BoostGroup,
-  BoostRun,
-  GameModeSettings,
-  GameModeStatus,
-  GameView,
-  Profile,
-  StartupItem,
-  TweakMeta,
-  TweakState,
-  TweakView,
-  UpdateState
-} from '@shared/types'
+import type { ActivityEntry, AppSettings, BoostGroup, BoostRun, GameModeSettings, GameModeStatus, GameView, Profile, ScanReport, ScanState, StartupItem, TweakMeta, TweakState, TweakView, UpdateState } from '@shared/types'
 import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, CONNECTION_ONLY, PRESETS } from '@shared/catalog-meta'
 import type { BloatView, CheckItem, ConnectionInfo, MatchPing, NetRegion, NetworkState, RegionResult, SystemInfo } from '@shared/types'
 import meta from './mock-tweaks.json'
@@ -122,32 +108,53 @@ export function createMockBridge(): Bridge {
   ]
   const checks: CheckItem[] = [
     {
-      id: 'display:\\\\.\\DISPLAY1',
-      title: 'Your display runs at 60 Hz but supports 165 Hz',
-      status: 'warn',
+      id: 'power:max', area: 'processor', status: 'warn', urgent: true, title: 'The power plan holds the processor at 99%',
+      detail: 'At 99% the processor never uses its boost speed at all, which is often a quarter of its performance. People set this to lower temperatures and forget about it.',
+      evidence: ['Maximum processor state: 99%'], fix: { kind: 'repair', label: 'Lift the limit', undoable: true }
+    },
+    {
+      id: 'display:\\\\.\\DISPLAY1', area: 'graphics', status: 'warn', title: 'Your display runs at 60 Hz but supports 165 Hz',
       detail: 'Windows often leaves new monitors at 60 Hz. At 165 Hz every frame reaches your eyes up to 11 ms sooner and motion is far smoother.',
       fix: { kind: 'refresh', label: 'Switch to 165 Hz', device: '\\\\.\\DISPLAY1', hz: 165 }
     },
-    { id: 'memory:xmp', title: 'Memory runs at 4800 MT/s, the safe default for DDR5', status: 'warn', detail: 'Most gaming DDR5 kits are rated faster (often 6000), but run at the default until you turn on XMP or EXPO in the BIOS.' },
-    { id: 'gpu', title: 'AMD Radeon RX 7900 XT driver is 8 months old', status: 'warn', detail: 'New drivers carry fixes and performance work for recent games.', fix: { kind: 'link', label: 'Get the latest driver', url: 'https://www.amd.com/en/support/download/drivers.html' } },
-    { id: 'hvci', title: 'Memory Integrity is on', status: 'info', detail: 'Memory Integrity (HVCI) protects the kernel from bad drivers, but can lower game performance.', fix: { kind: 'page', label: 'Review in Optimize', page: 'optimize', focus: 'latency' } },
     {
-      id: 'pad:tweaks',
-      title: '2 controller settings get in the way',
-      status: 'warn',
+      id: 'latency:driver', area: 'stability', status: 'warn', rare: true, title: 'ndis.sys held up the whole PC for 1.8 ms',
+      detail: 'This is Windows networking. While a driver does this, the core it is on can do nothing else: no game, no sound, no mouse. Frame rate counters do not show it, but you feel it as a hitch or hear it as a click.',
+      evidence: ['ndis.sys (Network Driver Interface): worst 1800 µs, 0.42% of one core, 3,140 calls a second', 'dxgkrnl.sys (DirectX Graphics Kernel): worst 212 µs, 0.31% of one core, 2,050 calls a second'],
+      steps: ["It usually points at the network card's driver: update it, or try a cable instead of Wi-Fi.", 'Scan again to see whether it helped.']
+    },
+    {
+      id: 'driver:MsIo64', area: 'windows', status: 'warn', rare: true, title: 'MsIo64 is running, a driver with a known security hole',
+      detail: 'Hardware monitoring, RGB lighting and fan control tools install drivers like this one to reach the hardware. Old versions let any program take over Windows, so malware brings them along on purpose.',
+      evidence: ['C:\\Windows\\System32\\drivers\\MsIo64.sys'],
+      fix: { kind: 'repair', label: 'Switch it off', undoable: true, restart: true, confirm: { title: 'Switch off MsIo64?', body: 'The program that installed it loses control of its hardware: lighting, fan curves or temperature readings may stop until you update or reinstall that program. You can undo this here.', confirm: 'Switch it off' } }
+    },
+    {
+      id: 'pad:tweaks', area: 'devices', status: 'warn', title: '2 controller settings get in the way',
       detail: 'Windows may turn off USB and Bluetooth devices to save power, which drops or delays controllers. Swift Pair keeps the Bluetooth radio scanning for new devices.',
       fix: { kind: 'tweaks', label: 'Fix controller settings', ids: ['input.usbpower', 'input.swiftpair'] }
     },
     {
-      id: 'pad:bluetooth',
-      title: 'Xbox Wireless Controller is connected over Bluetooth',
-      status: 'info',
-      detail: "Bluetooth usually adds a few milliseconds of input delay. A USB cable, or the maker's own wireless adapter, is quicker and steadier for competitive play."
+      id: 'net:mtu', area: 'network', status: 'info', rare: true, title: 'Your connection carries 1492-byte packets, but Windows sends 1500',
+      detail: 'Some internet lines have slightly less room per packet. Full-size packets then have to be split or sent again. Matching the size avoids both.',
+      evidence: ['Largest packet that got through in one piece: 1492 bytes', 'Ethernet is set to 1500 bytes'], fix: { kind: 'repair', label: 'Set it to 1492', undoable: true }
     },
-    { id: 'net:link', title: 'You are on a cable', status: 'ok', detail: 'Ethernet at 2.5 Gbps. Wi-Fi-only changes stay off while you are wired.' },
-    { id: 'disk:space', title: '412 GB free on the system drive', status: 'ok', detail: 'Plenty of room for updates, the page file and shader caches.' },
-    { id: 'tweaks:key', title: 'Key gaming changes are on', status: 'ok', detail: 'Power plan, GPU scheduling, Windows Game Mode and background recording are set for games.' }
+    { id: 'hvci', area: 'windows', status: 'info', title: 'Memory Integrity is on', detail: 'Memory Integrity (HVCI) protects the kernel from bad drivers, but can lower game performance.', fix: { kind: 'page', label: 'Review in Optimize', page: 'optimize', focus: 'latency' } },
+    { id: 'net:link', area: 'network', title: 'You are on a cable', status: 'ok', detail: 'Ethernet at 2.5 Gbps. Wi-Fi-only changes stay off while you are wired.' },
+    { id: 'disk:space', area: 'storage', title: '412 GB free on the system drive', status: 'ok', detail: 'Plenty of room for updates, the page file and shader caches.' },
+    { id: 'memory:bad', area: 'memory', title: 'Memory returns what was written to it', status: 'ok', detail: '49 GB of patterns written and read back without one error.' }
   ]
+  const scanReport: ScanReport = {
+    at: Date.now() - 3_600_000, seconds: 34, checks: 3180, items: checks, live: true, skipped: [{ title: 'Start-up options', why: 'Needs administrator rights' }],
+    measures: [
+      { id: 'dpc', label: 'Longest driver delay', value: '1.8 ms', normal: 'under 500 µs', status: 'warn' },
+      { id: 'stall', label: 'Longest pause on any core', value: '156 µs', normal: 'under 1 ms', status: 'ok' },
+      { id: 'membw', label: 'Memory speed', value: '53 GB/s', normal: 'over 40 GB/s here', status: 'ok' },
+      { id: 'memns', label: 'Memory delay', value: '90 ns', normal: 'under 110 ns', status: 'ok' },
+      { id: 'disk', label: 'Drive answers in', value: '88 µs', normal: 'under 200 µs', status: 'ok' }
+    ]
+  }
+  const scanState: ScanState = { report: null, progress: null, repairs: [] }
   const bloat: BloatView[] = [
     { id: 'news', title: 'Microsoft News', description: 'News feed app that refreshes headlines in the background.', recommended: true, installed: true },
     { id: 'weather', title: 'Weather', description: 'MSN Weather, with its own live tile and background refresh.', recommended: true, installed: true },
@@ -364,14 +371,44 @@ export function createMockBridge(): Bridge {
       }
     },
     matchHistory: async () => matches,
-    checkup: async () => {
-      await wait(900)
-      return checks
+    scanState: async () => structuredClone(scanState),
+    scan: async () => {
+      const parts = ['Checking the basics', 'Reading every device', 'Reading 30 days of logs', 'Searching for bad tweaks', 'Testing the connection', 'Watching running programs', 'Timing every driver', 'Testing each core', 'Testing memory', 'Timing the drive']
+      for (const [done, now] of parts.entries()) {
+        scanState.progress = { done, total: parts.length, now, measuring: done > 5 }
+        emit('scan', scanState.progress)
+        await wait(450)
+      }
+      scanState.report = { ...scanReport, at: Date.now(), items: checks.map((c) => ({ ...c, fixed: undefined })) }
+      scanState.progress = null
+      emit('scan', null)
+      return structuredClone(scanState)
     },
+    fixFinding: async (id) => {
+      await wait(900)
+      const it = scanState.report?.items.find((x) => x.id === id)
+      if (it?.fix?.kind === 'repair') {
+        it.fixed = it.fix.restart ? 'restart' : 'now'
+        if (it.fix.undoable) scanState.repairs = [{ id: `r:${id}`, title: it.title, at: Date.now(), restart: it.fix.restart }, ...scanState.repairs]
+      }
+      return structuredClone(scanState)
+    },
+    markFixed: async (ids, restart) => {
+      for (const it of scanState.report?.items ?? []) if (ids.includes(it.id)) it.fixed = restart ? 'restart' : 'now'
+      return structuredClone(scanState)
+    },
+    undoRepair: async (id) => {
+      await wait(500)
+      scanState.repairs = scanState.repairs.filter((r) => r.id !== id)
+      const it = scanState.report?.items.find((x) => `r:${x.id}` === id)
+      if (it) delete it.fixed
+      return structuredClone(scanState)
+    },
+    openSettings: async () => {},
     setRefreshRate: async (device, hz) => {
       await wait(500)
-      const c = checks.find((x) => x.id === `display:${device}`)
-      if (c) Object.assign(c, { status: 'ok', title: `Your display runs at its top refresh rate`, detail: `2560 × 1440 at ${hz} Hz.`, fix: undefined })
+      void device
+      void hz
     },
     gameConnections: async () => (status.active ? [{ address: '155.133.248.34', port: 27017, exe: 'Counter-Strike 2' }] : []),
     bloatApps: async (refresh) => {

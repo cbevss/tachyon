@@ -19,6 +19,9 @@ import { PS as NET_SCRIPTS } from '../src/main/network'
 import { BLOAT_APPS, REMOVE_SCRIPT, RESTORE_SCRIPT } from '../src/main/debloat'
 import { QOS_OFF, QOS_ON } from '../src/main/games'
 import { FACTS_SCRIPT, setRefreshScript } from '../src/main/checkup'
+import * as PROBES from '../src/main/scan/probes'
+import { stepScript, undoScript } from '../src/main/scan/fixes'
+import type { RepairStep } from '../src/main/scan/judge'
 
 afterAll(() => ps.dispose())
 
@@ -72,6 +75,25 @@ describe('generated PowerShell', () => {
       { name: 'checkup facts', code: FACTS_SCRIPT },
       { name: 'checkup refresh rate', code: setRefreshScript('\\\\.\\DISPLAY1', 144) }
     )
+    for (const n of ['HARDWARE', 'POOL', 'EVENTS', 'SYSTEM', 'POWER', 'PROCESSES', 'NETWORK', 'CORES', 'MEMORY'] as const) scripts.push({ name: `scan ${n}`, code: PROBES[n] })
+    const nasty = "C:\\Games\\Tom's $x `game`"
+    scripts.push(
+      { name: 'scan registry', code: PROBES.registryScript([{ path: 'HKLM\\X', name: "It's" }], [{ path: 'HKLM\\X', name: 'Y', file: 'ntoskrnl.exe' }]) },
+      { name: 'scan windows', code: PROBES.windowsScript(['Audiosrv']) },
+      { name: 'scan storage', code: PROBES.storageScript([{ name: "Tom's game", dir: nasty }]) },
+      { name: 'scan drive', code: PROBES.driveScript(nasty) },
+      { name: 'scan trace', code: PROBES.traceScript(1000) }
+    )
+    const steps: RepairStep[] = [
+      { do: 'reg', wants: [{ path: 'HKLM\\X', name: nasty, kind: 'String', value: null }] }, { do: 'service', name: "It's", start: 4 }, { do: 'bcd', name: 'numproc' }, { do: 'bcd', name: 'debug' }, { do: 'task', path: '\\', name: nasty },
+      { do: 'hosts', lines: ["0.0.0.0 it's.example $x"] }, { do: 'power', sub: 'a', setting: 'b', value: 100 }, { do: 'autotuning' }, { do: 'rss' }, { do: 'mtu', adapter: "Tom's cable", value: 1492 }, { do: 'pagefile' }, { do: 'time' }, { do: 'wmi' }, { do: 'counters' },
+      { do: 'device', id: 'PCI\\VEN_1&DEV_2\\3&4' }, { do: 'scandisk', letter: 'C' }
+    ]
+    for (const s of steps) {
+      scripts.push({ name: `repair ${s.do}`, code: stepScript(s) })
+      const undo = undoScript(s)
+      if (undo) scripts.push({ name: `undo ${s.do}`, code: undo })
+    }
     for (const t of TWEAKS.filter((x) => !x.native)) {
       scripts.push({ name: `${t.id} check`, code: compileCheck(t) })
       scripts.push({ name: `${t.id} apply`, code: compileApply(t) })

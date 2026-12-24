@@ -129,7 +129,7 @@ class Host {
   }
 }
 
-class Pool {
+export class Pool {
   private hosts: Host[] = []
   private queue: Pending[] = []
   private seq = 0

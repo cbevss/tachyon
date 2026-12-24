@@ -46,6 +46,8 @@ interface Ctx {
   /** Turning on changes that are not recommended for this PC asks first. Returns [] when the user cancels. */
   setTweaks(ids: string[], on: boolean): Promise<ApplyResult[]>
   rebootNeeded: boolean
+  /** Something other than an optimization needs a restart before it counts. */
+  noteReboot(): void
   gm: { settings: GameModeSettings; status: GameModeStatus } | null
   patchGameMode(p: Partial<GameModeSettings>): Promise<void>
   settings: AppSettings | null
@@ -278,6 +280,8 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
     setFocus(f)
   }, [])
 
+  const noteReboot = useCallback(() => setRebootNeeded(true), [])
+
   const value = useMemo<Ctx>(
     () => ({
       page,
@@ -292,6 +296,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       busy,
       setTweaks,
       rebootNeeded,
+      noteReboot,
       gm,
       patchGameMode,
       settings,
@@ -307,7 +312,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       pendingConfirm,
       maximized
     }),
-    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, ask, checkAdvice, pendingConfirm, maximized]
+    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, noteReboot, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, ask, checkAdvice, pendingConfirm, maximized]
   )
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

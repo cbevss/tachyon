@@ -1,63 +1,133 @@
-import { useEffect, useRef, useState } from 'react'
-import { CircleAlert, CircleCheck, Gamepad2, Info, MousePointer2, RefreshCw } from 'lucide-react'
-import type { CheckItem } from '@shared/types'
-import { median } from '@shared/netstats'
-import { driftAdvice, stickMagnitude, type DriftAdvice } from '@shared/gamepad'
-import { api } from '../bridge'
+import { useEffect, useMemo, useState } from 'react'
+import { Activity, AppWindow, ChevronDown, CircleAlert, CircleCheck, Cpu, HardDrive, Info, MemoryStick, Monitor, Network, RefreshCw, ScanSearch, Undo2, Usb, Wrench } from 'lucide-react'
+import type { CheckItem, ScanArea, ScanMeasure, ScanProgress, ScanReport, ScanState } from '@shared/types'
+import { api, on } from '../bridge'
 import { useApp, type PageId } from '../state'
-import { Button, Empty, PageHead, Section } from '../ui'
+import { Button, PageHead, Section } from '../ui'
+import { ControllerTester, PollingTester } from '../components/Testers'
 
 const ICON = { warn: CircleAlert, info: Info, ok: CircleCheck }
 
-export function Checkup(): React.JSX.Element {
-  const { toast, go, confirm, setTweaks, tweaks } = useApp()
-  const [items, setItems] = useState<CheckItem[] | null>(null)
-  const [running, setRunning] = useState(false)
-  const [fixing, setFixing] = useState<string | null>(null)
+const AREAS: { id: ScanArea; title: string; icon: typeof Cpu }[] = [
+  { id: 'stability', title: 'Stability', icon: Activity },
+  { id: 'processor', title: 'Processor', icon: Cpu },
+  { id: 'memory', title: 'Memory', icon: MemoryStick },
+  { id: 'graphics', title: 'Graphics', icon: Monitor },
+  { id: 'devices', title: 'Devices', icon: Usb },
+  { id: 'storage', title: 'Drives', icon: HardDrive },
+  { id: 'network', title: 'Network', icon: Network },
+  { id: 'windows', title: 'Windows', icon: AppWindow }
+]
 
-  const run = async (): Promise<void> => {
-    setRunning(true)
+const plural = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`
+
+function when(at: number): string {
+  const d = new Date(at)
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `${d.toLocaleDateString([], { day: 'numeric', month: 'long' })} at ${time}`
+}
+
+export function Checkup(): React.JSX.Element {
+  const { toast, go, confirm, setTweaks, tweaks, noteReboot } = useApp()
+  const [state, setState] = useState<ScanState | null>(null)
+  const [progress, setProgress] = useState<ScanProgress | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [fixing, setFixing] = useState<string | null>(null)
+  const [area, setArea] = useState<ScanArea | null>(null)
+
+  const load = (): Promise<void> =>
+    api.scanState().then((s) => {
+      setState(s)
+      setProgress(s.progress)
+      setScanning(!!s.progress)
+    })
+
+  useEffect(() => {
+    void load()
+    return on<ScanProgress | null>('scan', (p) => {
+      setProgress(p)
+      setScanning(!!p)
+      // The end of a scan that was started before this page was opened.
+      if (!p) void load()
+    })
+  }, [])
+
+  const scan = async (): Promise<void> => {
+    setScanning(true)
+    setArea(null)
     try {
-      setItems(await api.checkup())
+      setState(await api.scan())
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally {
-      setRunning(false)
+      setScanning(false)
+      setProgress(null)
     }
   }
 
-  useEffect(() => {
-    void run()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  /** Does what the finding's button says. Returns whether it is dealt with. */
+  const carryOut = async (it: CheckItem): Promise<boolean> => {
+    const f = it.fix
+    if (!f) return false
+    if (f.kind === 'page') {
+      go(f.page as PageId, f.focus)
+      return false
+    }
+    if (f.kind === 'link') {
+      await api.openExternal(f.url)
+      return false
+    }
+    if (f.kind === 'settings') {
+      await api.openSettings(f.uri)
+      return false
+    }
+    if (f.kind === 'restart') {
+      if (await confirm({ title: 'Restart now?', body: 'Save your work first. Windows restarts in 5 seconds.', confirm: 'Restart', danger: true })) {
+        await api.restartPc()
+        toast('Restarting in 5 seconds')
+      }
+      return false
+    }
+    if ((f.kind === 'repair' || f.kind === 'boost') && f.confirm && !(await confirm({ ...f.confirm, danger: true }))) return false
+    if (f.kind === 'repair') {
+      setState(await api.fixFinding(it.id))
+      if (f.restart) noteReboot()
+      toast(f.restart ? 'Fixed. It counts from the next restart.' : 'Fixed')
+      return true
+    }
+    if (f.kind === 'boost') {
+      toast('Working on it. This can take a few minutes.', 'info')
+      const r = (await api.runBoostTask(f.id)).results[0]
+      if (!r?.ok) throw new Error(r?.message ?? 'That did not work')
+      setState(await api.markFixed([it.id], false))
+      toast(r.message ?? 'Done')
+      return true
+    }
+    let restart = false
+    if (f.kind === 'priority') {
+      await api.clearForcedPriority(f.exes)
+      restart = true
+    } else if (f.kind === 'refresh') {
+      await api.setRefreshRate(f.device, f.hz)
+      toast(`Switched to ${f.hz} Hz`)
+    } else {
+      const list = tweaks.filter((t) => f.ids.includes(t.id))
+      const risky = f.kind === 'tweaks' ? list.filter((t) => t.risk !== 'dangerous' && (t.warning || t.risk === 'advanced')) : []
+      if (risky.length && !(await confirm({ title: 'Turn these on?', body: risky.map((r) => <p key={r.id}>{r.warning ?? `${r.title} is an advanced change.`}</p>), confirm: 'Turn them on' }))) return false
+      const res = await setTweaks(f.ids, f.kind === 'tweaks')
+      if (!res.length || !res.every((r) => r.ok)) return false
+      restart = list.some((t) => t.reboot)
+      if (f.ids.length === 1) toast(restart ? 'Fixed. It counts from the next restart.' : 'Fixed')
+    }
+    if (restart) noteReboot()
+    setState(await api.markFixed([it.id], restart))
+    return true
+  }
 
   const fix = async (it: CheckItem): Promise<void> => {
-    const f = it.fix
-    if (!f) return
-    if (f.kind === 'page') return go(f.page as PageId, f.focus)
-    if (f.kind === 'link') return void api.openExternal(f.url)
     setFixing(it.id)
     try {
-      if (f.kind === 'restart') {
-        if (await confirm({ title: 'Restart now?', body: 'Save your work first. Windows restarts in 5 seconds.', confirm: 'Restart', danger: true })) {
-          await api.restartPc()
-          toast('Restarting in 5 seconds')
-        }
-      } else if (f.kind === 'priority') {
-        await api.clearForcedPriority(f.exes)
-        toast('Windows is back in charge of those priorities. Restart to finish.')
-        await run()
-      } else if (f.kind === 'refresh') {
-        await api.setRefreshRate(f.device, f.hz)
-        toast(`Switched to ${f.hz} Hz`)
-        await run()
-      } else if (f.kind === 'tweaks') {
-        const list = tweaks.filter((t) => f.ids.includes(t.id))
-        const risky = list.filter((t) => t.risk !== 'dangerous' && (t.warning || t.risk === 'advanced'))
-        if (risky.length && !(await confirm({ title: 'Turn these on?', body: risky.map((r) => <p key={r.id}>{r.warning ?? `${r.title} is an advanced change.`}</p>), confirm: 'Turn them on' }))) return
-        const res = await setTweaks(f.ids, true)
-        if (res.every((r) => r.ok)) await run()
-      }
+      await carryOut(it)
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally {
@@ -65,247 +135,325 @@ export function Checkup(): React.JSX.Element {
     }
   }
 
-  const warn = items?.filter((i) => i.status === 'warn').length ?? 0
-  const info = items?.filter((i) => i.status === 'info').length ?? 0
+  const report = state?.report ?? null
+  /** What "Fix the safe ones" covers: can be undone, needs no warning, suits this PC. */
+  const safe = useMemo(
+    () =>
+      (report?.items ?? []).filter((i) => {
+        const f = i.fix
+        if (i.fixed || i.status === 'ok' || !f) return false
+        if (f.kind === 'repair') return report!.live && f.undoable && !f.confirm
+        if (f.kind !== 'tweaks') return false
+        const list = tweaks.filter((t) => f.ids.includes(t.id))
+        return list.length === f.ids.length && list.every((t) => t.risk === 'safe' && !t.warning && t.advice.level !== 'avoid')
+      }),
+    [report, tweaks]
+  )
+
+  const fixAll = async (): Promise<void> => {
+    const ok = await confirm({
+      title: `Fix ${plural(safe.length, 'thing')}?`,
+      body: (
+        <>
+          <ul className="fixlist">
+            {safe.map((i) => (
+              <li key={i.id}>
+                <strong>{i.fix!.label}</strong>
+                <span>{i.title}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="muted">Tachyon saves what was there first, so each one can be undone.</p>
+        </>
+      ),
+      confirm: 'Fix them'
+    })
+    if (!ok) return
+    setFixing('all')
+    let done = 0
+    let restart = false
+    const failed: string[] = []
+    for (const i of safe) {
+      try {
+        const f = i.fix!
+        if (f.kind === 'repair') {
+          setState(await api.fixFinding(i.id))
+          restart ||= !!f.restart
+        } else if (f.kind === 'tweaks') {
+          const res = await setTweaks(f.ids, true)
+          if (!res.length || res.some((r) => !r.ok)) throw new Error()
+          const boot = tweaks.some((t) => f.ids.includes(t.id) && t.reboot)
+          restart ||= boot
+          setState(await api.markFixed([i.id], boot))
+        }
+        done++
+      } catch {
+        failed.push(i.title)
+      }
+    }
+    if (restart) noteReboot()
+    setFixing(null)
+    if (failed.length) toast(`Fixed ${done}. Did not work: ${failed.join('; ')}`, 'error')
+    else toast(`Fixed ${plural(done, 'thing')}${restart ? '. Restart to finish.' : ''}`)
+  }
+
+  const undo = async (id: string): Promise<void> => {
+    setFixing(id)
+    try {
+      setState(await api.undoRepair(id))
+      toast('Put back the way it was')
+    } catch (e) {
+      toast((e as Error).message, 'error')
+    } finally {
+      setFixing(null)
+    }
+  }
+
+  const open = (report?.items ?? []).filter((i) => !i.fixed)
+  const warn = open.filter((i) => i.status === 'warn').length
+  const info = open.filter((i) => i.status === 'info').length
 
   return (
     <div className="checkup">
       <PageHead
         title="Checkup"
         lede={
-          items
-            ? warn
-              ? `${warn} thing${warn === 1 ? '' : 's'} holding your games back${info ? `, and ${info} worth knowing` : ''}.`
-              : 'Nothing is holding your games back.'
-            : 'Looks for the setup mistakes that cost the most frames and the most milliseconds: wrong refresh rate, slow memory, old drivers and more.'
+          report && !scanning
+            ? `${warn ? `${plural(warn, 'problem')} found${info ? `, and ${info} more worth knowing` : ''}` : `No problems found${info ? `, ${info} worth knowing` : ''}`}. Looked at ${report.checks.toLocaleString('en-US')} things in ${report.seconds} seconds, ${when(report.at)}.`
+            : 'Checks every device, driver, setting and log on this PC for what slows games down or makes them crash.'
         }
         actions={
-          <Button icon={<RefreshCw size={15} />} busy={running} onClick={() => void run()}>
-            Check again
-          </Button>
+          report &&
+          !scanning && (
+            <>
+              <Button icon={<RefreshCw size={15} />} variant={safe.length ? 'quiet' : 'primary'} onClick={() => void scan()}>
+                Scan again
+              </Button>
+              {safe.length > 0 && (
+                <Button variant="primary" icon={<Wrench size={15} />} busy={fixing === 'all'} disabled={!!fixing} onClick={() => void fixAll()}>
+                  Fix the {safe.length === 1 ? 'safe one' : `${safe.length} safe ones`}
+                </Button>
+              )}
+            </>
+          )
         }
       />
 
-      {items === null ? (
-        <Empty title="Checking your PC…">Reading displays, memory, drivers, storage and Windows settings. This takes a few seconds.</Empty>
+      {scanning ? (
+        <Scanning p={progress} />
+      ) : report ? (
+        <Report report={report} area={area} setArea={setArea} fixing={fixing} fix={(i) => void fix(i)} />
       ) : (
-        <ul className="rows checks">
-          {items.map((it) => {
-            const Icon = ICON[it.status]
-            return (
-              <li key={it.id} className={`row check-${it.status}`}>
-                <Icon size={20} className="check-icon" aria-label={it.status === 'ok' ? 'Fine' : it.status === 'warn' ? 'Needs attention' : 'Worth knowing'} />
-                <div className="row-text">
-                  <div className="row-title">{it.title}</div>
-                  <div className="row-help">{it.detail}</div>
-                </div>
-                {it.fix && (
-                  <Button variant={it.status === 'warn' && it.fix.kind !== 'link' && it.fix.kind !== 'page' ? 'primary' : 'quiet'} busy={fixing === it.id} onClick={() => void fix(it)}>
-                    {it.fix.label}
-                  </Button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
+        state && (
+          <div className="scan-start">
+            <ScanSearch size={34} aria-hidden />
+            <div>
+              <h2>Find what the usual tools miss</h2>
+              <p>
+                Tachyon reads 30 days of crash and hardware logs, times every driver, tests each processor core and your memory, and compares your settings with what this version of Windows really does with them.
+                It explains each problem in plain words, and fixes the ones it can.
+              </p>
+              <p className="muted">It takes about half a minute and changes nothing. Close your games first, so the timed tests are fair.</p>
+            </div>
+            <Button variant="primary" onClick={() => void scan()}>
+              Scan this PC
+            </Button>
+          </div>
+        )
       )}
 
-      <Section title="Mouse polling rate">
-        <PollingTester />
-      </Section>
+      {!scanning && !!state?.repairs.length && (
+        <Section title="Fixes you can undo">
+          <ul className="rows">
+            {state.repairs.map((r) => (
+              <li key={r.id} className="row">
+                <div className="row-text">
+                  <div className="row-title">{r.title}</div>
+                  <div className="row-help">
+                    Fixed {when(r.at)}
+                    {r.restart ? '. Undoing it also needs a restart.' : '.'}
+                  </div>
+                </div>
+                <Button icon={<Undo2 size={15} />} busy={fixing === r.id} disabled={!!fixing} onClick={() => void undo(r.id)}>
+                  Undo
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
-      <Section title="Controller check">
-        <ControllerTester />
-      </Section>
+      {!scanning && (
+        <>
+          <Section title="Mouse polling rate">
+            <PollingTester />
+          </Section>
 
-      <p className="footnote">Hardware findings such as memory speed and stick count need a change in the BIOS or the case, so Tachyon explains them instead of changing anything.</p>
+          <Section title="Controller check">
+            <ControllerTester />
+          </Section>
+        </>
+      )}
     </div>
   )
 }
 
-const RATES = [125, 250, 500, 1000, 2000, 4000, 8000]
-
-/** Reads the hardware timestamp of every mouse report the browser engine receives while you move over the pad. */
-function PollingTester(): React.JSX.Element {
-  const pad = useRef<HTMLDivElement>(null)
-  const stamps = useRef<number[]>([])
-  const [hz, setHz] = useState<number | null>(null)
-  const [peak, setPeak] = useState(0)
-
-  useEffect(() => {
-    const el = pad.current
-    if (!el) return
-    const move = (e: PointerEvent): void => {
-      const evs = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : []
-      for (const ev of evs.length ? evs : [e]) stamps.current.push(ev.timeStamp)
-      if (stamps.current.length > 2000) stamps.current.splice(0, stamps.current.length - 2000)
-    }
-    el.addEventListener('pointermove', move)
-    const timer = setInterval(() => {
-      const now = performance.now()
-      const recent = stamps.current.filter((t) => now - t < 400)
-      const gaps: number[] = []
-      for (let i = 1; i < recent.length; i++) {
-        const d = recent[i] - recent[i - 1]
-        // Pauses in movement are not part of the polling rate.
-        if (d > 0 && d < 20) gaps.push(d)
-      }
-      if (gaps.length < 25) return
-      const m = median(gaps)
-      if (!m) return
-      const rate = Math.round(1000 / m)
-      setHz(rate)
-      setPeak((p) => Math.max(p, rate))
-    }, 250)
-    return () => {
-      el.removeEventListener('pointermove', move)
-      clearInterval(timer)
-    }
-  }, [])
-
-  const nearest = (n: number): number => RATES.reduce((a, b) => (Math.abs(b - n) < Math.abs(a - n) ? b : a))
+function Scanning({ p }: { p: ScanProgress | null }): React.JSX.Element {
+  const part = p ? p.done / Math.max(1, p.total) : 0
   return (
-    <div className="poll">
-      <div className="poll-pad" ref={pad}>
-        <MousePointer2 size={22} aria-hidden />
-        <span>Move your mouse in fast circles here</span>
+    <div className={`scanning${p?.measuring ? ' measuring' : ''}`} role="status">
+      <div className="scan-now">{p?.now ?? 'Starting'}</div>
+      <div className="scan-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)} aria-label="Scan progress">
+        <i style={{ transform: `scaleX(${Math.max(0.02, part)})` }} />
       </div>
-      <div className="poll-read">
-        <div className="readout">
-          <span className="r-label">Polling rate now</span>
-          <span className="r-value">{hz ? `${hz} Hz` : '–'}</span>
-        </div>
-        <div className="readout">
-          <span className="r-label">Highest seen</span>
-          <span className="r-value">{peak ? `${peak} Hz` : '–'}</span>
-          {peak > 0 && <span className="muted small">Set to about {nearest(peak)} Hz</span>}
-        </div>
-        <p className="muted small">
-          1000 Hz is the sweet spot for most mice. If you see 125 Hz, raise it in your mouse software. Above 1000 Hz some games and older CPUs stutter, so lower it if you notice
-          hitching.
-        </p>
-      </div>
+      <p className="muted">{p?.measuring ? 'This part is timed. Leave the PC alone for a few seconds so nothing else gets in the way.' : 'Only reading. Nothing on your PC is being changed.'}</p>
     </div>
   )
 }
 
-interface PadView {
-  id: string
-  axes: number[]
-  /** Analog triggers (standard layout buttons 6 and 7), 0-1. */
-  lt: number
-  rt: number
-  pressed: number
+function Report({
+  report,
+  area,
+  setArea,
+  fixing,
+  fix
+}: {
+  report: ScanReport
+  area: ScanArea | null
+  setArea(a: ScanArea | null): void
+  fixing: string | null
+  fix(i: CheckItem): void
+}): React.JSX.Element {
+  const [showOk, setShowOk] = useState(false)
+  const shown = report.items.filter((i) => !area || (i.area ?? 'windows') === area)
+  const bad = shown.filter((i) => i.status !== 'ok')
+  const urgent = bad.filter((i) => i.urgent)
+  const warn = bad.filter((i) => !i.urgent && i.status === 'warn')
+  const info = bad.filter((i) => !i.urgent && i.status === 'info')
+  const ok = shown.filter((i) => i.status === 'ok')
+  const list = (items: CheckItem[]): React.JSX.Element => (
+    <ul className="rows checks">
+      {items.map((i) => (
+        <Row key={i.id} it={i} live={report.live} busy={fixing === i.id} locked={!!fixing} fix={() => fix(i)} />
+      ))}
+    </ul>
+  )
+  return (
+    <>
+      {!report.live && report.items.some((i) => i.fix?.kind === 'repair' && !i.fixed) && <p className="scan-stale">This report is from before Tachyon was last closed. Scan again to use the repairs in it.</p>}
+
+      <div className="areas" role="group" aria-label="Show one area">
+        {AREAS.map(({ id, title, icon: Icon }) => {
+          const mine = report.items.filter((i) => (i.area ?? 'windows') === id && !i.fixed)
+          const w = mine.filter((i) => i.status === 'warn').length
+          const n = mine.filter((i) => i.status === 'info').length
+          return (
+            <button key={id} type="button" aria-pressed={area === id} className={`area ${w ? 'warn' : n ? 'info' : 'ok'}`} onClick={() => setArea(area === id ? null : id)}>
+              <Icon size={18} aria-hidden />
+              <span className="area-name">{title}</span>
+              <span className="area-count">{w ? plural(w, 'problem') : n ? `${n} to know` : 'Fine'}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {urgent.length > 0 && <Section title="Do these first">{list(urgent)}</Section>}
+      {warn.length > 0 && <Section title="Problems">{list(warn)}</Section>}
+      {info.length > 0 && <Section title="Worth knowing">{list(info)}</Section>}
+      {!bad.length && <p className="scan-clear">Nothing to fix here.</p>}
+
+      {!area && report.measures.length > 0 && (
+        <Section title="Measured on this PC">
+          {report.note && <p className="muted scan-note">{report.note}</p>}
+          <div className="readouts measures">
+            {report.measures.map((m: ScanMeasure) => (
+              <div key={m.id} className={`readout m-${m.status}`}>
+                <span className="r-label">{m.label}</span>
+                <span className="r-value">{m.value}</span>
+                <span className="muted small">Normal: {m.normal}</span>
+              </div>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {ok.length > 0 && (
+        <section className="section">
+          <button type="button" className="fold" aria-expanded={showOk} onClick={() => setShowOk(!showOk)}>
+            <ChevronDown size={16} aria-hidden /> {plural(ok.length, 'thing')} in good shape
+          </button>
+          {showOk && list(ok)}
+        </section>
+      )}
+
+      {!area && report.skipped.length > 0 && (
+        <Section title="Could not check">
+          <ul className="skipped">
+            {report.skipped.map((s) => (
+              <li key={s.title}>
+                <strong>{s.title}</strong> {s.why}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+    </>
+  )
 }
 
-/** Live sticks and triggers from the Gamepad API, and a drift measurement with the sticks let go. */
-function ControllerTester(): React.JSX.Element {
-  const [pad, setPad] = useState<PadView | null>(null)
-  const [result, setResult] = useState<{ l: DriftAdvice; r: DriftAdvice } | null>(null)
-  const [measuring, setMeasuring] = useState(false)
-  const peak = useRef<{ l: number; r: number } | null>(null)
-
-  useEffect(() => {
-    let raf = 0
-    const tick = (): void => {
-      const gp = [...(navigator.getGamepads?.() ?? [])].find((g): g is Gamepad => !!g && g.connected) ?? null
-      if (gp) {
-        const a = gp.axes
-        if (peak.current) {
-          peak.current.l = Math.max(peak.current.l, stickMagnitude(a[0], a[1]))
-          peak.current.r = Math.max(peak.current.r, stickMagnitude(a[2], a[3]))
-        }
-        setPad({ id: gp.id, axes: [...a], lt: gp.buttons[6]?.value ?? 0, rt: gp.buttons[7]?.value ?? 0, pressed: gp.buttons.filter((b) => b.pressed).length })
-      } else setPad(null)
-      raf = requestAnimationFrame(tick)
-    }
-    raf = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(raf)
-  }, [])
-
-  const measure = (): void => {
-    setMeasuring(true)
-    setResult(null)
-    peak.current = { l: 0, r: 0 }
-    setTimeout(() => {
-      const p = peak.current
-      peak.current = null
-      setMeasuring(false)
-      if (p) setResult({ l: driftAdvice(p.l), r: driftAdvice(p.r) })
-    }, 2000)
-  }
-
-  if (!pad) {
-    return (
-      <Empty title="Press any button on your controller">
-        Windows only shows a controller to apps after you press a button. Xbox, PlayStation, Switch Pro and most generic pads work, wired or wireless.
-      </Empty>
-    )
-  }
-  const name = pad.id.replace(/\s*\(.*?(Vendor|STANDARD).*?\)\s*/gi, ' ').trim() || 'Controller'
+function Row({ it, live, busy, locked, fix }: { it: CheckItem; live: boolean; busy: boolean; locked: boolean; fix(): void }): React.JSX.Element {
+  const [open, setOpen] = useState(false)
+  const Icon = it.fixed ? CircleCheck : ICON[it.status]
+  const more = !!(it.steps?.length || it.evidence?.length)
+  const acts = it.fix && !['link', 'page', 'settings'].includes(it.fix.kind)
   return (
-    <div className="pad">
-      <div className="pad-live">
-        <Stick label="Left stick" x={pad.axes[0] ?? 0} y={pad.axes[1] ?? 0} />
-        <Stick label="Right stick" x={pad.axes[2] ?? 0} y={pad.axes[3] ?? 0} />
-        <div className="pad-triggers">
-          <Trigger label="LT" v={pad.lt} />
-          <Trigger label="RT" v={pad.rt} />
+    <li className={`row check-${it.fixed ? 'ok' : it.status}${it.urgent && !it.fixed ? ' urgent' : ''}`}>
+      <Icon size={20} className="check-icon" aria-label={it.fixed || it.status === 'ok' ? 'Fine' : it.status === 'warn' ? 'Problem' : 'Worth knowing'} />
+      <div className="row-text">
+        <div className="row-title">
+          {it.title}
+          {it.rare && it.status !== 'ok' && <span className="tag accent">Hard to spot</span>}
         </div>
-      </div>
-      <div className="poll-read">
-        <div className="pad-name">
-          <Gamepad2 size={16} aria-hidden /> {name}
-        </div>
-        {result ? (
-          <>
-            <DriftRow label="Left stick" a={result.l} />
-            <DriftRow label="Right stick" a={result.r} />
-          </>
-        ) : (
-          <p className="muted small">Let go of both sticks, then measure. Tachyon records how far each stick sits from centre on its own for two seconds.</p>
+        <div className="row-help">{it.detail}</div>
+        {more && (
+          <button type="button" className="fold small" aria-expanded={open} onClick={() => setOpen(!open)}>
+            <ChevronDown size={14} aria-hidden /> {it.steps?.length ? 'What to do' : 'What Tachyon saw'}
+          </button>
         )}
-        <div>
-          <Button variant="quiet" busy={measuring} onClick={measure}>
-            {measuring ? 'Hands off…' : result ? 'Measure again' : 'Measure stick drift'}
-          </Button>
-        </div>
+        {open && (
+          <div className="check-more">
+            {it.steps && (
+              <ol>
+                {it.steps.map((s) => (
+                  <li key={s}>{s}</li>
+                ))}
+              </ol>
+            )}
+            {it.evidence && (
+              <ul className="evidence">
+                {it.evidence.map((e, n) => (
+                  <li key={n}>{e}</li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </div>
-    </div>
-  )
-}
-
-function Stick({ label, x, y }: { label: string; x: number; y: number }): React.JSX.Element {
-  const m = stickMagnitude(x, y)
-  return (
-    <div className="pad-stick" aria-label={`${label}: ${Math.round(m * 100)}% from centre`}>
-      <span className="pad-ring">
-        <i style={{ transform: `translate(${x * 34}px, ${y * 34}px)` }} />
-      </span>
-      <span className="muted small">{label}</span>
-    </div>
-  )
-}
-
-function Trigger({ label, v }: { label: string; v: number }): React.JSX.Element {
-  return (
-    <div className="pad-trigger" aria-label={`${label} ${Math.round(v * 100)}%`}>
-      <span>
-        <i style={{ height: `${Math.round(v * 100)}%` }} />
-      </span>
-      <span className="muted small">{label}</span>
-    </div>
-  )
-}
-
-function DriftRow({ label, a }: { label: string; a: DriftAdvice }): React.JSX.Element {
-  return (
-    <div className="readout">
-      <span className="r-label">{label} at rest</span>
-      <span className="r-value">
-        {a.offset}% <span className={`tag ${a.level === 'drift' ? 'warn' : a.level === 'mild' ? '' : 'accent'}`}>{a.level === 'ok' ? 'Centred' : a.level === 'mild' ? 'Slight drift' : 'Drift'}</span>
-      </span>
-      <span className="muted small">{a.text}</span>
-    </div>
+      {it.fixed ? (
+        <span className="check-fixed">{it.fixed === 'restart' ? 'Fixed after a restart' : 'Fixed'}</span>
+      ) : (
+        it.fix && (
+          <Button
+            variant={it.status === 'warn' && acts ? 'primary' : 'quiet'}
+            busy={busy}
+            disabled={locked || (it.fix.kind === 'repair' && !live)}
+            title={it.fix.kind === 'repair' && !live ? 'Scan again to use this' : undefined}
+            onClick={fix}
+          >
+            {it.fix.label}
+          </Button>
+        )
+      )}
+    </li>
   )
 }

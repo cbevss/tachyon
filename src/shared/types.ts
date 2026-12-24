@@ -462,6 +462,20 @@ export type CheckFix =
   | { kind: 'link'; label: string; url: string }
   | { kind: 'restart'; label: string }
   | { kind: 'priority'; label: string; exes: string[] }
+  /** Something the deep scan can put right itself. The steps stay in the main process; the page only sends the finding's id. */
+  | { kind: 'repair'; label: string; undoable: boolean; restart?: boolean; confirm?: RepairConfirm }
+  /** Turn off changes made with Tachyon that cause the finding. */
+  | { kind: 'untweak'; label: string; ids: string[] }
+  /** Open a page of Windows Settings. */
+  | { kind: 'settings'; label: string; uri: string }
+  | { kind: 'boost'; label: string; id: string; confirm?: RepairConfirm }
+
+/** Shown before a fix that could cost the user something. */
+export interface RepairConfirm {
+  title: string
+  body: string
+  confirm: string
+}
 
 export interface CheckItem {
   id: string
@@ -469,6 +483,69 @@ export interface CheckItem {
   status: CheckStatus
   detail: string
   fix?: CheckFix
+  area?: ScanArea
+  /** The readings behind the finding, one per line. */
+  evidence?: string[]
+  /** What to do by hand, in order, when Tachyon cannot do it. */
+  steps?: string[]
+  /** Not something the usual tools or guides look at. */
+  rare?: boolean
+  /** Failing hardware or data at risk: shown first. */
+  urgent?: boolean
+  /** Dealt with since the scan, now or from the next restart on. */
+  fixed?: 'now' | 'restart'
+}
+
+export type ScanArea = 'stability' | 'processor' | 'memory' | 'graphics' | 'devices' | 'storage' | 'network' | 'windows'
+
+/** A number the deep scan measured on this PC. */
+export interface ScanMeasure {
+  id: string
+  label: string
+  value: string
+  /** What a healthy PC shows, in a few words. */
+  normal: string
+  status: CheckStatus
+}
+
+export interface ScanReport {
+  at: number
+  seconds: number
+  /** How many separate things were looked at. */
+  checks: number
+  items: CheckItem[]
+  measures: ScanMeasure[]
+  /** Parts that could not be read, with the reason. Never counted as fine. */
+  skipped: { title: string; why: string }[]
+  /** Something that made the timed tests less exact. */
+  note?: string
+  /** False for a report read back from disk: its fixes need a fresh scan. */
+  live: boolean
+}
+
+export interface ScanProgress {
+  /** Parts finished and in total. */
+  done: number
+  total: number
+  /** What is being read now. */
+  now: string
+  /** Measuring needs the PC left alone. */
+  measuring: boolean
+}
+
+/** What the Checkup page shows: the last report, a scan in progress, and the fixes made so far. */
+export interface ScanState {
+  report: ScanReport | null
+  progress: ScanProgress | null
+  repairs: RepairRecord[]
+}
+
+/** A fix the deep scan made, kept so it can be undone. */
+export interface RepairRecord {
+  id: string
+  title: string
+  at: number
+  restart?: boolean
 }
 
 export interface DisplayFact {

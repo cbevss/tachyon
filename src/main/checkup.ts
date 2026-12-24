@@ -259,7 +259,9 @@ export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sy
   const on = (id: string): boolean => tweaks[id] === 'applied' || tweaks[id] === 'unsupported' || tweaks[id] === undefined
 
   /* Priority overrides from other tweaking tools */
-  const forced = arr(f.forcedPriority)
+  // Tachyon's own change for the input process is not a leftover from another tool.
+  const ownCsrss = tweaks['latency.csrss'] === 'applied' || tweaks['latency.csrss'] === 'partial'
+  const forced = arr(f.forcedPriority).filter((x) => !(ownCsrss && x.exe.toLowerCase() === 'csrss.exe'))
   if (forced.length) {
     const names = forced.map((x) => x.exe).join(', ')
     const realtime = forced.some((x) => x.cls === 4)

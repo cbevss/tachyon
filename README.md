@@ -38,15 +38,15 @@ Network adapter changes follow the connection Windows actually sends your traffi
 
 ### Checkup
 
-Scans for the setup mistakes that cost the most frames and milliseconds, and fixes what can be fixed from Windows:
+One scan looks at thousands of details on your PC in about half a minute, explains each problem in plain words, and fixes the ones it can. The scan itself changes nothing.
 
-- Monitors running below their top refresh rate, with a one-click switch (a 144 Hz monitor left at 60 Hz is the most common one).
-- Memory running at its default speed because XMP or EXPO is off, and single-stick memory running in single channel.
-- GPU drivers more than six months old, with a link to the NVIDIA, AMD or Intel download page.
-- Memory Integrity on, Windows on a hard drive, a nearly full system drive, a pending restart, too many startup apps, and key gaming changes still off.
-- Your connection: Wi-Fi instead of a cable, a weak Wi-Fi signal, Wi-Fi on the crowded 2.4 GHz band, a Wi-Fi driver set for battery life, and a cable link stuck at 100 Mbps.
-- Controllers: Bluetooth instead of a cable or the maker's adapter, and USB power saving or pairing scans that drop or delay them.
-- A mouse polling rate tester, and a controller check that shows both sticks and triggers live, measures stick drift, and suggests an in-game dead zone.
+- **Stability:** reads 30 days of Windows' own logs and tells apart a PC that lost power, one that crashed and one whose Fast Startup failed. Finds hardware errors, graphics driver stalls Windows hid from you, drives that stopped answering, and overlays that crash your games.
+- **Timed tests:** measures how long each driver holds up the PC, times every processor core on its own and checks its arithmetic, tests memory for wrong bits, speed and delay, and times the drive your games are on.
+- **Hardware:** a graphics card running on fewer lanes than it has, devices sharing an interrupt line, a fast mouse sharing its USB controller, a screen in the wrong port or below its best refresh rate, memory below the speed it was sold at, sticks on one channel, and Intel processors without the voltage fix.
+- **Windows:** power plan limits that hide, start-up options left behind by old guides, registry tweaks this version of Windows no longer reads, services another tool switched off, drivers with known security holes, broken redirects, blocked game sign-in servers, and a damaged Path.
+- **Network:** a packet size your line cannot carry, a DNS server that does not answer, two routers in a row, a dead proxy, and a clock that is off.
+- **Fixes:** safe fixes can be made in one go. Anything with a downside explains it first and asks. Tachyon saves what was there, and lists every fix it can undo.
+- **Testers:** a mouse polling rate tester, and a controller check that shows both sticks and triggers live, measures stick drift, and suggests an in-game dead zone.
 
 ### Network
 

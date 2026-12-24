@@ -3308,6 +3308,9 @@ export const TWEAKS: TweakDef[] = [
     risk: 'moderate',
     reboot: true,
     warning: 'This is an undocumented kernel setting. If games stutter more after a restart, turn it off.',
+    // Newer builds of Windows no longer contain the name, so writing it there would do nothing. A value
+    // that is already set stays listed, so it can still be turned off.
+    applicable: String.raw`return ((Test-WindowsReads 'ntoskrnl.exe' 'DistributeTimers') -or (Read-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel' 'DistributeTimers').exists)`,
     reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\kernel', name: 'DistributeTimers', kind: 'DWord', value: 1 }]
   },
   {
@@ -3320,7 +3323,7 @@ export const TWEAKS: TweakDef[] = [
     reboot: true,
     warning: 'Changes how Windows schedules one of its own core processes. It is widely used, but turn it off if the PC feels less stable.',
     reg: [
-      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\csrss.exe\\PerfOptions', name: 'CpuPriorityClass', kind: 'DWord', value: 4 },
+      { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\csrss.exe\\PerfOptions', name: 'CpuPriorityClass', kind: 'DWord', value: 3 },
       { path: 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\csrss.exe\\PerfOptions', name: 'IoPriority', kind: 'DWord', value: 3 }
     ]
   },
