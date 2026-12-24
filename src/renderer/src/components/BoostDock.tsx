@@ -38,7 +38,7 @@ function Run({ p }: { p: BoostProgress }): React.JSX.Element {
   reached.current = Math.max(reached.current, share)
   const failed = p.ended?.failed ?? 0
   const many = p.steps.length > 1
-  const time = p.ended ? `Done in ${sayTook(p.ended.at - p.since)}` : sayLeft(left)
+  const time = p.ended ? `${failed === p.steps.length ? 'Took' : 'Done in'} ${sayTook(p.ended.at - p.since)}` : sayLeft(left)
 
   return (
     <div className={`dock-run${p.ended ? (failed ? ' failed' : ' done') : ''}`}>

@@ -135,6 +135,21 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
     set: (id, b) => (store.set(id, b), save()),
     delete: (id) => (store.delete(id), save())
   })
+  /** What each part of a change is set to right now, for when it did not take. */
+  const parts = async (t: (typeof TWEAKS)[number]): Promise<string> => {
+    const code = [
+      ...(t.services ?? []).map((s) => `$o += "${s.name} starts $(Get-SvcStart '${s.name}') (wants ${s.start})"`),
+      ...(t.reg ?? []).map((r) => `$o += "${r.name} is $((Read-Reg ${psq(r.path)} ${psq(r.name)}).value)"`)
+    ]
+    const names = [...(t.script?.check ?? '').matchAll(/'([A-Z][\w-]+)'/g)].map((m) => m[1])
+    if (/Get-FeatureList|Test-Features/.test(t.script?.check ?? '')) {
+      code.push(
+        `$w = [Diagnostics.Stopwatch]::StartNew(); try { $all = @(Get-WindowsOptionalFeature -Online -ErrorAction Stop); $o += "DISM lists $($all.Count) features in $($w.ElapsedMilliseconds) ms: $(($all | Where-Object { ${psq(names)} -contains $_.FeatureName } | ForEach-Object { "$($_.FeatureName)=$($_.State)" }) -join ', ')" } catch { $o += "DISM: $($_.Exception.Message)" }`,
+        `$o += "CIM: $((Get-CimInstance Win32_OptionalFeature | Where-Object { ${psq(names)} -contains $_.Name } | ForEach-Object { "$($_.Name)=$($_.InstallState)" }) -join ', ')"`
+      )
+    }
+    return ps.run<string>(`$o = @()\n${code.join('\n')}\nreturn ($o -join '; ')`, 120_000)
+  }
   const only = process.env.TACHYON_ONLY?.split(',')
   const results: string[] = []
   afterAll(() => {
@@ -180,7 +195,7 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
       }
       const applied = await engine.apply(t.id)
       expect(applied.error, `${t.id} apply`).toBeUndefined()
-      expect(applied.state, `${t.id} state after apply`).toBe('applied')
+      expect(applied.state, `${t.id} state after apply: ${applied.state === 'applied' ? '' : await parts(t)}`).toBe('applied')
       const reverted = await engine.revert(t.id)
       expect(reverted.error, `${t.id} revert`).toBeUndefined()
       expect(reverted.state, `${t.id} state after revert`).toBe(before)

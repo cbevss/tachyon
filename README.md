@@ -10,13 +10,15 @@
 
 ## Free, with no catch
 
-No subscription, no premium tier, no account, no telemetry. Every feature is in the download. The code is MIT licensed, so you can read exactly what each change does before you turn it on.
+No subscription, no premium tier, no account, no ads. Every feature is in the download. The code is MIT licensed, so you can read exactly what each change does before you turn it on.
 
 ## What it does
 
-### Optimize: 72 reversible changes in 11 categories
+### Optimize: 317 reversible changes in 15 categories
 
 Tachyon reads the current value of everything it touches and backs it up before changing it. Turning a change off restores the exact value you had, not a guessed default. It can also create a System Restore point first.
+
+A selection:
 
 | Category | Changes |
 | --- | --- |
@@ -29,10 +31,14 @@ Tachyon reads the current value of everything it touches and backs it up before 
 | Services | SysMain off, search indexing off, print spooler off, rarely used services off |
 | Privacy & background | Minimal telemetry, advertising ID off, activity history off, local-only Start search, no tips or silent app installs, no background Store apps, Copilot off, Recall off, Widgets off, Edge not running in the background, error report uploads off, no feedback requests |
 | Visuals & desktop | Performance visual effects, transparency off, instant menus, no startup delay for apps, faster shutdown |
-| Updates | No driver replacement by Windows Update, no automatic restarts while signed in, no Store auto-updates |
+| Updates | No driver replacement by Windows Update, no automatic restarts while signed in, no Store auto-updates, ask before installing, or Windows Update off completely (dangerous) |
+| Devices | Interrupt mode and power saving for the graphics card, USB, network and sound hardware |
+| Apps | What Steam, Discord, Spotify, OBS, Adobe, Chrome, Edge, Brave and Firefox start at sign-in, leave running and send home |
+| Windows features | .NET 3.5, DirectPlay and Windows Media Player for older games, Hyper-V, Linux, Windows Sandbox, network drives over NFS, a daily copy of the registry, F8 recovery menu, SSH server (dangerous) |
+| Security trade-offs | Protections that get in the way of some games and tools. Every one opens a warning that says what you give up |
 | Debloat | Compatibility and telemetry scans (CompatTelRunner) stopped, no promoted app installs, no manufacturer bloatware from firmware or device downloads, OneDrive off, reserved storage released |
 
-Changes that only fit some PCs are marked Situational or Advanced, and ones Windows needs a restart for are marked too. Hardware-specific changes (NVIDIA, AMD) only show as available on PCs that have that hardware.
+Changes that only fit some PCs are marked Situational or Advanced, and ones Windows needs a restart for are marked too. Anything dangerous explains the danger in a popup before it is turned on, is never recommended, and is never part of a preset. Hardware-specific changes (NVIDIA, AMD) only show as available on PCs that have that hardware.
 
 Network adapter changes follow the connection Windows actually sends your traffic through. On a cable, Tachyon tunes the Ethernet adapter and leaves the Wi-Fi card alone, and the Wi-Fi changes are hidden; on Wi-Fi it is the other way round. If you switch connections, Tachyon notices within 30 seconds. Turning a change on again then also tunes the new adapter, and turning it off puts back the original values of both.
 
@@ -58,7 +64,7 @@ Find out where your ping comes from and cut the delay this PC adds.
 - **Route check:** traces the path hop by hop and tells you whether the delay comes from your Wi-Fi or router, your ISP, or the distance to the server.
 - **Lag under load:** a bufferbloat test that measures ping at rest and while your connection is fully busy downloading and uploading, graded A+ to F, with what to change on your router.
 - **Ping during your games:** records ping, jitter, loss and lag spikes once a second while Game Mode runs, and keeps a history per game session.
-- **Fastest DNS:** times lookups of game and launcher addresses through your current DNS, Cloudflare, Google, Quad9 and OpenDNS, and switches to the fastest. Your previous DNS is saved and can be put back.
+- **Fastest DNS:** times lookups of game and launcher addresses through your current DNS, Cloudflare, Google, Quad9 and OpenDNS, and switches to the fastest. It also offers DNS servers that block malware, ads or adult sites. Your previous DNS is saved and can be put back.
 - **Network priority per game:** in Games, Windows tags the game's packets as Expedited Forwarding (DSCP 46), so your router and Wi-Fi send them ahead of downloads and streams on the same connection.
 
 Paid game routing services lower ping by sending traffic through their own servers. That needs a server network, so no app can do it from your PC alone; Tachyon covers everything that can be done locally.
@@ -66,10 +72,11 @@ Paid game routing services lower ping by sending traffic through their own serve
 ### Debloat
 
 - Removes the Store apps Windows installs for you: News, Weather, Solitaire, Clipchamp, Teams (personal), promoted games like Candy Crush and more. Apps people may rely on, such as Phone Link or the Xbox app, are listed but never picked by default.
+- Can take out Microsoft Edge, OneDrive and Widgets too, after telling you what stops working. It refuses when Edge is your only browser or your Desktop and Documents are stored in OneDrive.
 - Optionally removes the copy Windows keeps for new accounts, so feature updates do not bring the apps back.
 - Every removed app can be reinstalled from the same page.
 - Stops background bloat: compatibility scans, promoted app installs, manufacturer bloatware, Copilot, Recall, Widgets, Edge in the background and more.
-- Never touches the Microsoft Store, Xbox sign-in, Gaming Services, Windows Security, Windows Update or the runtimes apps need.
+- Never removes the Microsoft Store, Gaming Services, Windows Security or the runtimes apps need.
 
 ### Game Mode
 
@@ -86,7 +93,9 @@ System processes, anti-cheat services and peripheral software (mouse, keyboard a
 
 ### Boost-Ups
 
-One-click and scheduled clean-ups: free standby memory, trim app memory, clean temp files, clear shader caches, clean Windows Update and Delivery Optimization downloads, delete crash dumps, empty the Recycle Bin, refresh network caches, reset Winsock, restart Explorer and TRIM SSDs. Group them (Quick boost, Before every game, Deep clean, Network refresh, or your own) and run them by hand, at startup, before every game, or on a timer.
+One-click and scheduled clean-ups: free standby memory, trim app memory, clean temp files, clear shader caches, clean Windows Update and Delivery Optimization downloads, delete crash dumps, empty the Recycle Bin, refresh network caches, reset Winsock, restart Explorer, TRIM SSDs, check drives for errors, remove the previous Windows and more. Group them (Quick boost, Before every game, Deep clean, Network refresh, or your own) and run them by hand, at startup, before every game, or on a timer.
+
+A bar along the bottom shows what is running, how far it is and how long is left. Tachyon times every task on your PC, so the estimate fits your drive and connection better with each run.
 
 An always-on standby memory cleaner and timer resolution keeper run in the background if you want them.
 
@@ -99,9 +108,20 @@ Copy a share code (it starts with `TCHY1.`) and paste it anywhere. Whoever paste
 - Per-game settings: high priority, fullscreen optimizations off, network priority and the fast GPU on laptops with two GPUs.
 - Hotkeys that toggle Game Mode and run Quick boost from inside a game.
 - Startup apps manager.
+- Shortcuts to Windows' own settings windows, including the old ones that are hard to find.
 - Live readings for processor load, memory, standby cache and timer resolution.
 - Automatic updates from GitHub releases.
 - Undo every change in one click.
+
+## What Tachyon shares
+
+Tachyon can send anonymous results that help everyone: how long Boost-Ups take, and which changes and repairs work or fail. In return, your first time estimates come from PCs like yours. It is on by default, Tachyon tells you about it before anything is sent, and one switch in Settings turns it off.
+
+- **Sent, once a day at most:** the ids of changes, tasks and repairs with whether they worked, rounded times, the Tachyon version, and a rough group for the PC (Windows 10 or 11, SSD or hard drive, laptop or desktop, graphics brand, and a range for cores and memory). Settings shows the exact text of the next report and the last one.
+- **Never sent:** your name, files, programs, games, network, serial numbers, error messages, or any id that could link two reports.
+- **On the server:** results are stored by day, without your internet address and without a link between the parts of a report, and deleted after 180 days. The whole server is one script you can read: [server/schema.sql](server/schema.sql).
+
+Versions without a server address in [src/shared/sharing.ts](src/shared/sharing.ts) send nothing and hide the setting.
 
 ## Installing
 

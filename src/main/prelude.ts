@@ -556,8 +556,9 @@ function Undo-Features($state, [string[]]$names, [bool]$on) {
   $had = @()
   if ($null -ne $state) { $had = @(@($state.items) | Where-Object { $_ -and [bool]$_.on -eq $on } | ForEach-Object { [string]$_.name }) }
   if (@($names | Where-Object { $had -notcontains $_ -and $l.ContainsKey($_) }).Count -eq 0) { $had = @() }
-  for ($i = $names.Count - 1; $i -ge 0; $i--) {
-    $n = $names[$i]
+  # Taking a feature away takes the parts under it along, so the list is read again each time.
+  foreach ($n in $names) {
+    $l = Get-FeatureList
     if ($had -contains $n -or -not $l.ContainsKey($n) -or [bool]$l[$n] -ne $on) { continue }
     Set-OneFeature $n (-not $on)
   }

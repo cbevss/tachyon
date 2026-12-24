@@ -1626,6 +1626,20 @@ input[type='checkbox'] {
   font-variant-numeric: tabular-nums;
 }
 
+/* In a small window the bar goes under the name, so the name has room. */
+@media (max-width: 1240px) {
+  .cat-list button {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 3px;
+  }
+
+  .cat-bar {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    height: 3px;
+  }
+}
+
 .hero-actions {
   display: flex;
   gap: 8px;

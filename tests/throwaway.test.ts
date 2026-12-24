@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ps } from '../src/main/ps'
 import { BOOST_MAP } from '../src/main/boosts'
+import { openPanel } from '../src/main/panels'
+import { PANELS } from '../src/shared/panels'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat } from '../src/main/debloat'
 
 const allowed = process.env.TACHYON_THROWAWAY === '1' && process.env.GITHUB_ACTIONS === 'true'
@@ -15,6 +17,14 @@ const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explo
 
 describe.runIf(allowed && part === 'apps')('removing apps', () => {
   afterAll(() => ps.dispose())
+
+  it('opens every Windows tool that is there', async () => {
+    const out: string[] = []
+    for (const p of PANELS) out.push(await openPanel(p.id).then(() => `${p.id} ok`, (e) => `${p.id} ${(e as Error).message}`))
+    note(`windows: ${out.join(', ')}`)
+    // Server editions leave a few of them out; nothing may hang or crash.
+    expect(out.filter((x) => x.endsWith(' ok')).length).toBeGreaterThan(12)
+  })
 
   it('knows what is installed', async () => note(`installed: ${[...(await installedBloat())].join(', ')}`))
 

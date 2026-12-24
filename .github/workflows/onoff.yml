@@ -14,17 +14,22 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: onoff-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   test:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
-        part: ['tweaks:features.a', 'tweaks:features.b', 'tweaks:rest', 'apps', 'task:sys.diskcheck,sys.winget,sys.bitlocker,clean.oldwindows', 'task:clean.resetbase']
+        part:
+          - 'tweaks:games'
+          - 'tweaks:ssh'
+          - 'tweaks:machines'
+          - 'tweaks:nfs'
+          - 'tweaks:rest'
+          - 'apps'
+          - 'task:sys.diskcheck,sys.winget,sys.bitlocker'
+          - 'task:clean.oldwindows'
+          - 'task:clean.resetbase'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -48,12 +53,17 @@ jobs:
                 const s = require('fs').readFileSync('src/shared/catalog-meta.ts', 'utf8')
                 console.log((/NEW_IN_THIS_VERSION[^=]*= \[([^\]]*)\]/.exec(s)[1].match(/[a-z]+\.[a-z0-9]+/g) || []).join('\n'))")
               if [ -n "$TWEAKS" ]; then new=$(echo "$TWEAKS" | tr ',' '\n'); fi
-              slow='^features\.(hyperv|wsl|sandbox|nfs)$'
-              quick='^features\.(dotnet35|directplay|mediaplayer|ssh)$'
+              # Windows adds and removes these slowly, so they get machines of their own.
+              games='^features\.(dotnet35|directplay|mediaplayer)$'
+              ssh='^features\.ssh$'
+              machines='^features\.(hyperv|wsl|sandbox)$'
+              nfs='^features\.nfs$|^privacy\.recallremove$'
               case "$PART" in
-                *.a) list=$(echo "$new" | grep -E "$quick" || true) ;;
-                *.b) list=$(echo "$new" | grep -E "$slow" || true) ;;
-                *) list=$(printf '%s\nvisuals.contextmenu\nvisuals.settingshome\n' "$new" | grep -Ev "$slow|$quick" || true) ;;
+                *:games) list=$(echo "$new" | grep -E "$games" || true) ;;
+                *:ssh) list=$(echo "$new" | grep -E "$ssh" || true) ;;
+                *:machines) list=$(echo "$new" | grep -E "$machines" || true) ;;
+                *:nfs) list=$(echo "$new" | grep -E "$nfs" || true) ;;
+                *) list=$(printf '%s\nvisuals.contextmenu\nvisuals.settingshome\n' "$new" | grep -Ev "$games|$ssh|$machines|$nfs" || true) ;;
               esac
               if [ -z "$list" ]; then echo 'Nothing to test in this part.'; exit 0; fi
               export TACHYON_ONLY=$(echo "$list" | paste -sd, -)
@@ -66,3 +76,9 @@ jobs:
         if: always()
         shell: bash
         run: cat results.txt 2>/dev/null || echo 'No results'
+      - name: What Windows says about it
+        if: failure()
+        shell: powershell
+        run: |
+          Get-Content "$env:SystemRoot\Logs\DISM\dism.log" -Tail 4000 -ErrorAction SilentlyContinue | Select-String -Pattern ', (Error|Warning) ' | Select-Object -Last 40
+          Get-Content "$env:SystemRoot\Logs\CBS\CBS.log" -Tail 20000 -ErrorAction SilentlyContinue | Select-String -Pattern ', Error ' | Select-Object -Last 40

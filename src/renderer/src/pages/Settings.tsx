@@ -163,7 +163,7 @@ export function SettingsPage(): React.JSX.Element {
         <p className="muted small">Windows’ own settings windows, including the older ones that are hard to find.</p>
         <div className="row-buttons">
           {PANELS.map((p) => (
-            <Button key={p.id} variant="ghost" onClick={() => void api.openPanel(p.id).catch((e) => toast(`${p.title}: ${(e as Error).message}`, 'error'))}>
+            <Button key={p.id} onClick={() => void api.openPanel(p.id).catch((e) => toast(`${p.title}: ${(e as Error).message}`, 'error'))}>
               {p.title}
             </Button>
           ))}

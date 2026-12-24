@@ -11,6 +11,9 @@ const TIME = 'HKLM\\SYSTEM\\CurrentControlSet\\Services\\W32Time\\Parameters'
 const DEFENDER_CLOUD = 'HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Spynet'
 const START_CSP = 'HKLM\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
 
+/** Where Tachyon keeps notes of its own that have to outlive a reinstall. */
+const OWN_KEY = 'HKLM\\SOFTWARE\\Tachyon'
+
 /** File system rights, as the numbers Windows stores. */
 const WRITE = 278
 const CREATE_FILES = 2
@@ -28,7 +31,7 @@ export function hiddenPage(page: string): ScriptOp {
   }
 }
 
-/** Switches parts of Windows on (or off). They are listed parents first, and taken away in the opposite order. */
+/** Switches parts of Windows on (or off). A feature is listed before the parts that belong to it. */
 function feature(names: string[], on = true): Pick<TweakDef, 'applicable' | 'script' | 'timeout'> {
   const list = `@(${names.map((n) => `'${n}'`).join(', ')})`
   const want = on ? '$true' : '$false'
@@ -42,6 +45,11 @@ function feature(names: string[], on = true): Pick<TweakDef, 'applicable' | 'scr
     }
   }
 }
+
+const NFS_KEY = 'HKLM\\SOFTWARE\\Microsoft\\ClientForNFS\\CurrentVersion\\Default'
+const NFS_NAMES = ['ServicesForNFS-ClientOnly', 'ClientForNFS-Infrastructure', 'NFS-Administration']
+const NFS_PARTS = `@(${NFS_NAMES.map((n) => `'${n}'`).join(', ')})`
+const NFS = feature(NFS_NAMES)
 
 /** Keeps an installer from coming back by leaving it a folder nobody can write to. */
 function blockedFolder(dir: string): ScriptOp {
@@ -137,11 +145,25 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     risk: 'moderate',
     reboot: false,
     warning: 'NFS has no password or encryption of its own: anyone on your home network can read what goes over it. Only use it on a network you trust.',
-    reg: [
-      { path: 'HKLM\\SOFTWARE\\Microsoft\\ClientForNFS\\CurrentVersion\\Default', name: 'AnonymousUid', kind: 'DWord', value: 0 },
-      { path: 'HKLM\\SOFTWARE\\Microsoft\\ClientForNFS\\CurrentVersion\\Default', name: 'AnonymousGid', kind: 'DWord', value: 0 }
-    ],
-    ...feature(['ServicesForNFS-ClientOnly', 'ClientForNFS-Infrastructure', 'NFS-Administration'])
+    ...NFS,
+    script: {
+      // Without a user of its own to show, Windows asks as "nobody", who may only read. 0 is the owner of the shared folder.
+      check: `if (-not (Test-RegEq '${NFS_KEY}' 'AnonymousUid' 0)) { return $false }; ${NFS.script!.check}`,
+      // The key belongs to the feature: it has to be there first, and stay until the feature is gone.
+      apply: String.raw`
+        $st = Switch-Features ${NFS_PARTS} $true
+        $st.uid = Read-Reg '${NFS_KEY}' 'AnonymousUid'
+        $st.gid = Read-Reg '${NFS_KEY}' 'AnonymousGid'
+        try {
+          Write-Reg '${NFS_KEY}' 'AnonymousUid' 'DWord' 0
+          Write-Reg '${NFS_KEY}' 'AnonymousGid' 'DWord' 0
+        } catch { Undo-Features $st ${NFS_PARTS} $true; throw }
+        return $st`,
+      revert: String.raw`
+        Undo-Features $State ${NFS_PARTS} $true
+        if ($null -ne $State -and $State.uid) { Restore-Reg '${NFS_KEY}' 'AnonymousUid' $State.uid; Restore-Reg '${NFS_KEY}' 'AnonymousGid' $State.gid }
+        else { Remove-Reg '${NFS_KEY}' 'AnonymousUid'; Remove-Reg '${NFS_KEY}' 'AnonymousGid' }`
+    }
   },
   {
     id: 'features.regbackup',
@@ -355,7 +377,14 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     risk: 'moderate',
     reboot: true,
     warning: 'Snapshots Recall already took are deleted. Putting it back later needs a download from Windows Update.',
-    ...feature(['Recall'], false)
+    timeout: FEATURE_TIMEOUT,
+    // Once it is gone Windows can stop listing it at all, so Tachyon notes that it took it out.
+    applicable: `return ((Get-FeatureList).ContainsKey('Recall') -or (Test-RegEq '${OWN_KEY}' 'RecallRemoved' 1))`,
+    script: {
+      check: `$l = Get-FeatureList; return (-not ($l.ContainsKey('Recall') -and [bool]$l['Recall']))`,
+      apply: `$st = Switch-Features @('Recall') $false; Write-Reg '${OWN_KEY}' 'RecallRemoved' 'DWord' 1; return $st`,
+      revert: `if (-not (Test-Features @('Recall') $true)) { Set-OneFeature 'Recall' $true }; Remove-Reg '${OWN_KEY}' 'RecallRemoved'`
+    }
   },
   {
     id: 'privacy.bravedata',
