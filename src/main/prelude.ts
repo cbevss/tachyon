@@ -383,17 +383,18 @@ function Get-TachyonTasks {
     @('\Microsoft\Windows\Maps\', 'MapsToastTask'),
     @('\Microsoft\Windows\Windows Error Reporting\', 'QueueReporting')
   )
-  foreach ($i in $list) {
-    $t = Get-ScheduledTask -TaskPath $i[0] -TaskName $i[1] -ErrorAction SilentlyContinue
-    if ($t) { $t }
-  }
+  Get-TaskList $list
 }
 
-# The scheduled tasks in a list of @(folder, name) pairs that exist on this PC.
+# The scheduled tasks in a list of @(folder, name) pairs that exist on this PC, as @{ TaskPath; TaskName; State }.
+# Get-ScheduledTask goes through every task on the PC to find one; this opens just the ones asked for.
 function Get-TaskList($list) {
+  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect() } catch { return }
   foreach ($i in @($list)) {
-    $t = Get-ScheduledTask -TaskPath ([string]$i[0]) -TaskName ([string]$i[1]) -ErrorAction SilentlyContinue
-    if ($t) { $t }
+    $dir = ([string]$i[0]).TrimEnd('\'); if (-not $dir) { $dir = '\' }
+    try { $t = $svc.GetFolder($dir).GetTask([string]$i[1]) } catch { continue }
+    $state = switch ([int]$t.State) { 1 { 'Disabled' } 2 { 'Queued' } 3 { 'Ready' } 4 { 'Running' } default { 'Unknown' } }
+    [pscustomobject]@{ TaskPath = [string]$i[0]; TaskName = [string]$i[1]; State = $state }
   }
 }
 

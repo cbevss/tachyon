@@ -36,6 +36,7 @@ import * as net from './network'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl } from './debloat'
 import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
 import { runScan, stopScan } from './scan'
+import { shareRead } from './shared-read'
 import { runRepair, undoRepair, type StoredRepair } from './scan/fixes'
 import { UNDOABLE, type Finding } from './scan/judge'
 import { countSpikes, pingStats } from '@shared/netstats'
@@ -174,13 +175,15 @@ function tweakViews(): TweakView[] {
   }))
 }
 
-async function refreshStatus(): Promise<TweakView[]> {
+/** Reading every change takes a while. At launch the app, its window and a scan may all want it at the same time. */
+const status = shareRead(async (): Promise<TweakView[]> => {
   // Advice needs the PC's specs; a failed read only means changes show without it.
   sysInfo ??= await getSystemInfo().catch(() => null)
   statusCache = await engine.statusAll()
   emit('tweaks', tweakViews())
   return tweakViews()
-}
+})
+const refreshStatus = (): Promise<TweakView[]> => status.get()
 
 async function ensureRestorePoint(): Promise<void> {
   if (restorePointDone || !store.settings.get().restorePointBeforeApply) return
@@ -206,6 +209,7 @@ async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<Apply
     // The Cloudflare DNS change backs up whatever DNS is set, so the Network page's choice goes first.
     if (mode === 'apply' && id === 'net.dns' && store.network.get().dnsBackup) await undoDnsChoice()
     const r = mode === 'apply' ? await engine.apply(id) : await engine.revert(id)
+    status.changed()
     statusCache[id] = r.state
     if (mode === 'revert' && r.native) nativeOn.add(id)
     else nativeOn.delete(id)
@@ -547,7 +551,11 @@ const api: TachyonApi = {
   systemInfo: () => getSystemInfo(),
   liveStats: async () => liveStats(),
 
-  tweaks: async (refresh) => (refresh || !Object.keys(statusCache).length ? refreshStatus() : tweakViews()),
+  tweaks: async (refresh) => {
+    // Asked for after something changed: a read that is already running may have missed it.
+    if (refresh) status.changed()
+    return refresh || !Object.keys(statusCache).length ? refreshStatus() : tweakViews()
+  },
   apply: (ids) => runTweaks(ids, 'apply'),
   revert: (ids) => runTweaks(ids, 'revert'),
   revertAll: () => runTweaks(revertable(), 'revert'),
@@ -1016,6 +1024,7 @@ function watchConnection(): void {
           emit('connection', info)
           log('system', info.type === 'none' ? 'Network disconnected' : `Now connected through ${info.name}${info.type === 'wifi' ? ' (Wi-Fi)' : info.type === 'ethernet' ? ' (cable)' : ''}`)
         }
+        status.changed()
         await refreshStatus()
       })
       .catch(() => undefined)

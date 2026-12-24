@@ -2,6 +2,7 @@
 // the registry part uses a throwaway key under HKCU.
 import { afterAll, describe, expect, it } from 'vitest'
 import { Pool, ps, psq } from '../src/main/ps'
+import { PRELUDE } from '../src/main/prelude'
 import { compileApply, compileRevert, type Backup } from '../src/main/tweaks/engine'
 import type { TweakDef } from '../src/main/tweaks/types'
 import { runRepair, undoRepair } from '../src/main/scan/fixes'
@@ -31,6 +32,20 @@ describe.runIf(process.platform === 'win32')('PowerShell hosts', () => {
     } finally {
       pool.dispose()
     }
+  })
+})
+
+describe.runIf(process.platform === 'win32')('scheduled tasks', () => {
+  it('finds the same tasks as Windows does, without going through all of them for each one', async () => {
+    // Get-ScheduledTask reads every task on the PC to find one, which made reading all changes take half a minute.
+    expect(PRELUDE).not.toMatch(/= Get-ScheduledTask/)
+    const r = await ps.run<{ want: string[]; got: string[] }>(`
+      $all = @(Get-ScheduledTask | Select-Object -First 12); $list = @($all | ForEach-Object { ,@("$($_.TaskPath)", "$($_.TaskName)") })
+      $list += ,@('\\', 'TachyonNoSuchTask'); $list += ,@('\\TachyonNoSuchFolder\\', 'x')
+      $line = { "$($_.TaskPath)|$($_.TaskName)|$("$($_.State)" -eq 'Disabled')" }
+      return @{ want = @($all | ForEach-Object $line); got = @(Get-TaskList $list | ForEach-Object $line) }`)
+    expect(r.want.length).toBe(12)
+    expect(r.got).toEqual(r.want)
   })
 })
 
