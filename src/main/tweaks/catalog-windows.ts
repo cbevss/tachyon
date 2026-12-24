@@ -444,14 +444,15 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     id: 'services.offline',
     category: 'services',
     title: 'Turn off Offline Files and internet sharing',
-    description: 'Disables the services that keep copies of company network folders and that share this PC’s internet connection, and lets the storage service start only when something needs it.',
+    description: 'Disables the services that keep copies of company network folders and that share this PC’s internet connection, and lets the storage service start only when something needs it. On a PC with Hyper-V, Linux or Windows Sandbox, internet sharing stays on, because their network runs on it.',
     impact: 1,
     risk: 'moderate',
     reboot: false,
-    warning: 'The mobile hotspot, sharing your connection with a console over a cable, Windows Sandbox, and the network of Linux and Hyper-V machines stop working while this is on.',
+    warning: 'The mobile hotspot and sharing your connection with a console over a cable stop working while this is on. Turn it off before you add Hyper-V, Linux or Windows Sandbox: their network needs it.',
     services: [
       { name: 'CscService', start: 4, def: 3 },
-      { name: 'SharedAccess', start: 4, def: 3 },
+      // Hyper-V, Linux and Windows Sandbox reach the internet through it, and Windows switches it back on for them.
+      { name: 'SharedAccess', start: 4, def: 3, unless: 'hns' },
       { name: 'StorSvc', start: 3, def: 2 }
     ]
   },

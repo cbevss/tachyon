@@ -17,6 +17,8 @@ export interface SvcOp {
   start: 2 | 3 | 4
   /** Used to revert when no backup exists. */
   def: 2 | 3 | 4
+  /** Left alone while this other service is installed, because that one needs it and Windows would switch it back on. */
+  unless?: string
 }
 
 /**

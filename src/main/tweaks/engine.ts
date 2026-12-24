@@ -1,6 +1,6 @@
 import type { ApplyResult, TweakState } from '@shared/types'
 import { ps, psq } from '../ps'
-import type { TweakDef } from './types'
+import type { SvcOp, TweakDef } from './types'
 
 export interface Backup {
   at: number
@@ -45,6 +45,8 @@ export function mergeBackup(stored: Backup, next: Backup): Backup {
   return { ...stored, script: { ...a, items: [...old, ...added] } }
 }
 
+const spared = (s: SvcOp): string => (s.unless ? ` -and $null -eq (Get-SvcStart ${psq(s.unless)})` : '')
+
 /** PowerShell that evaluates to one of applied/off/partial/unsupported for a tweak. */
 export function compileCheck(t: TweakDef): string {
   const parts: string[] = []
@@ -52,7 +54,7 @@ export function compileCheck(t: TweakDef): string {
     parts.push(`$m++; if (Test-RegEq ${psq(op.path)} ${psq(op.name)} ${psq(String(op.value))}) { $n++ }`)
   }
   for (const s of t.services ?? []) {
-    parts.push(`$sv = Get-SvcStart ${psq(s.name)}; if ($null -ne $sv) { $m++; if ($sv -eq ${s.start}) { $n++ } }`)
+    parts.push(`$sv = Get-SvcStart ${psq(s.name)}; if ($null -ne $sv${spared(s)}) { $m++; if ($sv -eq ${s.start}) { $n++ } }`)
   }
   if (t.script) {
     parts.push(`$m++; $c = & { ${t.script.check} }; if ($c -is [array]) { $c = $c[-1] }; if ($c -eq $true) { $n++ }`)
@@ -78,7 +80,7 @@ export function compileApply(t: TweakDef): string {
   }
   for (const s of t.services ?? []) {
     lines.push(`  $cur = Get-SvcStart ${psq(s.name)}; $st.svc += ,$cur`)
-    lines.push(`  if ($null -ne $cur) { Set-SvcStart ${psq(s.name)} ${s.start} ${s.start === 4 ? '$true' : '$false'} }`)
+    lines.push(`  if ($null -ne $cur${spared(s)}) { Set-SvcStart ${psq(s.name)} ${s.start} ${s.start === 4 ? '$true' : '$false'} }`)
   }
   if (t.script) {
     lines.push(`  $x = & { ${t.script.apply} }; if ($x -is [array]) { $x = $x[-1] }; $st.script = $x`)

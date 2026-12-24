@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compileRevert, mergeBackup, type Backup } from '../src/main/tweaks/engine'
+import { compileApply, compileCheck, compileRevert, mergeBackup, type Backup } from '../src/main/tweaks/engine'
 import { TWEAKS } from '../src/main/tweaks/catalog'
 import type { TweakDef } from '../src/main/tweaks/types'
 
@@ -63,6 +63,16 @@ describe('turning a change off', () => {
     const s = compileRevert(reg, undefined)
     expect(s).toContain(`else { Write-Reg 'HKLM\\SOFTWARE\\X' 'A' 'DWord' 0 }`)
     expect(s).toContain(`else { Remove-Reg 'HKLM\\SOFTWARE\\X' 'B' }`)
+  })
+
+  it('leaves a service alone while another one needs it, but still puts it back', () => {
+    const t: TweakDef = { ...reg, reg: undefined, services: [{ name: 'Sharing', start: 4, def: 3, unless: 'User' }] }
+    const guard = "-and $null -eq (Get-SvcStart 'User')"
+    expect(compileCheck(t)).toContain(guard)
+    expect(compileApply(t)).toContain(guard)
+    // It can have been switched off before the other one was installed.
+    expect(compileRevert(t, { at: 1, svc: [3] })).not.toContain(guard)
+    expect(compileCheck(reg)).not.toContain('-and')
   })
 
   it('gives every scripted change a way back without a backup, or marks it as on by default', () => {

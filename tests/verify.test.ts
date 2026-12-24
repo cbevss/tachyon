@@ -138,7 +138,7 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
   /** What each part of a change is set to right now, for when it did not take. */
   const parts = async (t: (typeof TWEAKS)[number]): Promise<string> => {
     const code = [
-      ...(t.services ?? []).map((s) => `$o += "${s.name} starts $(Get-SvcStart '${s.name}') (wants ${s.start})"`),
+      ...(t.services ?? []).map((s) => `$o += "${s.name} starts $(Get-SvcStart '${s.name}') (wants ${s.start}${s.unless ? `, unless ${s.unless}: $(Get-SvcStart '${s.unless}')` : ''})"`),
       ...(t.reg ?? []).map((r) => `$o += "${r.name} is $((Read-Reg ${psq(r.path)} ${psq(r.name)}).value)"`)
     ]
     const names = [...(t.script?.check ?? '').matchAll(/'([A-Z][\w-]+)'/g)].map((m) => m[1])

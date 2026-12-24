@@ -82,20 +82,3 @@ jobs:
         run: |
           Get-Content "$env:SystemRoot\Logs\DISM\dism.log" -Tail 4000 -ErrorAction SilentlyContinue | Select-String -Pattern ', (Error|Warning) ' | Select-Object -Last 40
           Get-Content "$env:SystemRoot\Logs\CBS\CBS.log" -Tail 20000 -ErrorAction SilentlyContinue | Select-String -Pattern ', Error ' | Select-Object -Last 40
-      - name: Probe sharing service
-        if: always() && matrix.part == 'tweaks:rest'
-        shell: powershell
-        run: |
-          function Start-Of { (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Services\SharedAccess).Start }
-          Get-Service hns, vmcompute, vmms, SharedAccess -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType | Out-String
-          foreach ($round in 'as it is', 'with hns stopped') {
-            if ($round -ne 'as it is') { Stop-Service hns -Force -ErrorAction SilentlyContinue; "hns: $((Get-Service hns -ErrorAction SilentlyContinue).Status)" }
-            Set-Service SharedAccess -StartupType Disabled
-            $o = "$round, after setting: $(Start-Of)"
-            foreach ($ms in 100, 400, 1000, 3000) { Start-Sleep -Milliseconds $ms; $o += " $(Start-Of)" }
-            $o
-            Stop-Service SharedAccess -Force -ErrorAction SilentlyContinue
-            "after stopping it: $(Start-Of), $((Get-Service SharedAccess).Status)"
-            Set-Service SharedAccess -StartupType Manual
-          }
-          Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 7040 } -MaxEvents 30 -ErrorAction SilentlyContinue | Where-Object Message -match 'Connection Sharing|SharedAccess' | Format-List TimeCreated, UserId, Message | Out-String
