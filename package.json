@@ -17,7 +17,7 @@
     "preview:ui": "vite --config vite.ui.config.ts",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "vitest run",
-    "verify": "vitest run tests/verify.test.ts tests/network.test.ts tests/checkup.test.ts tests/engine.test.ts",
+    "verify": "vitest run tests/verify.test.ts tests/network.test.ts tests/checkup.test.ts tests/engine.test.ts tests/danger.test.ts tests/advice.test.ts tests/eta.test.ts tests/sharing.test.ts tests/server.test.ts tests/windows.test.ts",
     "icons": "node scripts/build-icons.mjs",
     "dist": "electron-vite build && electron-builder --win --publish never"
   },

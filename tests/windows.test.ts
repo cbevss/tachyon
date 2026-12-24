@@ -162,6 +162,12 @@ describe('Windows features', () => {
     for (const t of ids) expect(['off', 'applied', 'partial', 'unsupported'], t.id).toContain(r.states[t.id])
   }, 60_000)
 
+  it('that were there before Tachyon survive "Undo every change"', () => {
+    const list = TWEAKS.filter((x) => /Switch-Features|Add-Capability/.test(x.script?.apply ?? ''))
+    expect(list.length).toBeGreaterThan(8)
+    for (const t of [...list, tweak('visuals.utcclock')]) expect(t.inherent, t.id).toBe(true)
+  })
+
   it('get enough time to download', () => {
     for (const t of TWEAKS.filter((x) => /Switch-Features|Add-Capability/.test(x.script?.apply ?? ''))) expect(t.timeout ?? 0, t.id).toBeGreaterThanOrEqual(1_800_000)
   })

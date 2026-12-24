@@ -167,7 +167,7 @@ export class Sharing {
       const { status, value } = await this.call('typical_times', { disk: pcGroup(sys).disk })
       if (status >= 300 || !value || typeof value !== 'object' || !this.allowed()) return
       const ms: Record<string, number> = {}
-      for (const [id, v] of Object.entries(value)) if (this.d.known.boosts.has(id) && typeof v === 'number' && v > 0 && Number.isFinite(v)) ms[id] = v
+      for (const [id, v] of Object.entries(value)) if (this.d.known.boosts.has(id) && typeof v === 'number' && v > 0 && v <= 2 * 3_600_000) ms[id] = v
       this.d.store.update((x) => void (x.typical = { at: this.now(), ms }))
     }
   }

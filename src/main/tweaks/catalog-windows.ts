@@ -31,17 +31,18 @@ export function hiddenPage(page: string): ScriptOp {
   }
 }
 
-/** Switches parts of Windows on (or off). A feature is listed before the parts that belong to it. */
-function feature(names: string[], on = true): Pick<TweakDef, 'applicable' | 'script' | 'timeout'> {
+/** Switches parts of Windows on. A feature is listed before the parts that belong to it. */
+function feature(names: string[]): Pick<TweakDef, 'applicable' | 'script' | 'timeout' | 'inherent'> {
   const list = `@(${names.map((n) => `'${n}'`).join(', ')})`
-  const want = on ? '$true' : '$false'
   return {
     timeout: FEATURE_TIMEOUT,
+    // One that was there before Tachyon has something using it. "Undo every change" must not take it away.
+    inherent: true,
     applicable: `$l = Get-FeatureList; return (@(${list} | Where-Object { $l.ContainsKey($_) }).Count -gt 0)`,
     script: {
-      check: `return (Test-Features ${list} ${want})`,
-      apply: `return (Switch-Features ${list} ${want})`,
-      revert: `Undo-Features $State ${list} ${want}`
+      check: `return (Test-Features ${list} $true)`,
+      apply: `return (Switch-Features ${list} $true)`,
+      revert: `Undo-Features $State ${list} $true`
     }
   }
 }
@@ -221,6 +222,8 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     warning:
       'Anyone who can reach this PC over the network and knows or guesses your Windows password gets a full command line on it, with administrator rights if your account has them. Programs on the internet try passwords on open SSH ports all day long. Only turn this on if you will use it, have a strong password, and never forward port 22 on your router.',
     timeout: FEATURE_TIMEOUT,
+    // Someone who set up their own server would lose their way into the PC.
+    inherent: true,
     applicable: String.raw`return ([Environment]::OSVersion.Version.Build -ge 17763)`,
     script: {
       check: String.raw`return ((Get-SvcStart 'sshd') -eq 2)`,
@@ -378,6 +381,8 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     reboot: true,
     warning: 'Snapshots Recall already took are deleted. Putting it back later needs a download from Windows Update.',
     timeout: FEATURE_TIMEOUT,
+    // Off to begin with on most PCs, and undoing that would add it.
+    inherent: true,
     // Once it is gone Windows can stop listing it at all, so Tachyon notes that it took it out.
     applicable: `return ((Get-FeatureList).ContainsKey('Recall') -or (Test-RegEq '${OWN_KEY}' 'RecallRemoved' 1))`,
     script: {
@@ -603,6 +608,8 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     risk: 'moderate',
     reboot: true,
     warning: 'Only for PCs that start both Windows and Linux. On a PC with just Windows the clock can be hours off after a restart until it syncs, and sign-ins and matchmaking fail that long.',
+    // Already on means a PC with Linux next to Windows, where going back would break the clock.
+    inherent: true,
     reg: [{ path: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\TimeZoneInformation', name: 'RealTimeIsUniversal', kind: 'DWord', value: 1 }]
   },
 
