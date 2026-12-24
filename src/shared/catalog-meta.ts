@@ -13,6 +13,7 @@ export const CATEGORIES: CategoryInfo[] = [
   { id: 'apps', title: 'Apps', blurb: 'Steam, Discord, Spotify, OBS, Adobe and your browsers: what they start at sign-in and leave running.' },
   { id: 'visuals', title: 'Visuals & desktop', blurb: 'Animations, delays and timeouts.' },
   { id: 'updates', title: 'Updates', blurb: 'Keep Windows Update from getting in the way.' },
+  { id: 'features', title: 'Windows features', blurb: 'Parts of Windows that are off until you need them: support for older games, virtual machines and recovery options.' },
   { id: 'security', title: 'Security trade-offs', blurb: 'Protections that get in the way of some games and tools. Each one has a real cost: read the warning.' },
   { id: 'debloat', title: 'Debloat', blurb: 'Background scans, promoted apps and OEM extras Windows adds on its own.' }
 ]
@@ -22,7 +23,44 @@ export const CATEGORIES: CategoryInfo[] = [
  * recommendations after an update; these are labelled so it is clear where they came from.
  * Replace the list with each release (tests check every id exists).
  */
-export const NEW_IN_THIS_VERSION: string[] = []
+export const NEW_IN_THIS_VERSION: string[] = [
+  'features.dotnet35',
+  'features.directplay',
+  'features.mediaplayer',
+  'features.hyperv',
+  'features.wsl',
+  'features.sandbox',
+  'features.nfs',
+  'features.regbackup',
+  'features.f8',
+  'features.ssh',
+  'updates.ask',
+  'updates.driverwizard',
+  'updates.off',
+  'privacy.storesearch',
+  'privacy.typingdata',
+  'privacy.aipage',
+  'privacy.recallremove',
+  'privacy.bravedata',
+  'privacy.bravetor',
+  'privacy.edgeextras',
+  'services.offline',
+  'net.ipv4first',
+  'net.ntp',
+  'graphics.mpofull',
+  'visuals.effectsmore',
+  'visuals.homenav',
+  'visuals.notifcenter',
+  'visuals.startrecommend',
+  'visuals.oldstart',
+  'visuals.battery',
+  'visuals.utcclock',
+  'debloat.razer',
+  'debloat.logitech',
+  'security.samples',
+  'security.rdpwarn',
+  'security.autologon'
+]
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [
@@ -96,6 +134,7 @@ export const RECOMMENDED = [
   'privacy.edge',
   'privacy.feedback',
   'privacy.typing',
+  'privacy.typingdata',
   'privacy.lockscreen',
   'visuals.menudelay',
   'visuals.startupdelay',
@@ -192,7 +231,13 @@ export const DEBLOAT_TWEAKS = [
   'privacy.inventory',
   'privacy.ads',
   'net.do',
-  'updates.store'
+  'updates.store',
+  'debloat.razer',
+  'debloat.logitech',
+  'privacy.edgeextras',
+  'privacy.typingdata',
+  'privacy.storesearch',
+  'privacy.recallremove'
 ]
 
 /** The connection changes, in the order the Network page lists them. */
@@ -366,7 +411,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   hotkeyGameMode: '',
   hotkeyBoost: '',
   matchPing: false,
-  matchPingTarget: ''
+  matchPingTarget: '',
+  shareResults: true
 }
 
 export function actionsFor(s: Pick<GameModeSettings, 'profile' | 'custom'>): GameModeActions {

@@ -13,6 +13,7 @@ import type {
   RegionResult,
   TraceResult,
   BoostGroup,
+  BoostProgress,
   BoostRun,
   BoostTaskMeta,
   GameModeSettings,
@@ -29,6 +30,7 @@ import type {
   TweakView,
   UpdateState
 } from './types'
+import type { SharingState } from './sharing'
 
 /** Everything the renderer can ask the main process to do. */
 export interface TachyonApi {
@@ -60,12 +62,18 @@ export interface TachyonApi {
   runBoostGroup(id: string): Promise<BoostRun>
   runBoostTask(id: string): Promise<BoostRun>
   boostHistory(): Promise<BoostRun[]>
+  /** What is running right now. Updates arrive through the 'boostProgress' event. */
+  boostProgress(): Promise<BoostProgress[]>
 
   startupItems(): Promise<StartupItem[]>
   setStartupItem(id: string, enabled: boolean): Promise<StartupItem[]>
 
   settings(): Promise<AppSettings>
   setSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  /** What is shared, and what goes out next. */
+  sharing(): Promise<SharingState>
+  /** The notice about sharing is on screen, or was answered. */
+  sharingNotice(what: 'shown' | 'answered'): Promise<void>
 
   profiles(): Promise<Profile[]>
   saveProfile(name: string, includeGameMode: boolean): Promise<Profile[]>
@@ -97,6 +105,8 @@ export interface TachyonApi {
   markFixed(ids: string[], restart: boolean): Promise<ScanState>
   undoRepair(id: string): Promise<ScanState>
   openSettings(uri: string): Promise<void>
+  /** Opens one of Windows' own settings windows (see PANELS). */
+  openPanel(id: string): Promise<void>
   setRefreshRate(device: string, hz: number): Promise<void>
   /** Removes CPU and disk priority overrides another tool pinned on these processes. */
   clearForcedPriority(exes: string[]): Promise<void>
@@ -120,7 +130,7 @@ export interface TachyonApi {
   restartPc(): Promise<void>
 }
 
-export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boost' | 'navigate' | 'netmon' | 'connection' | 'scan'
+export type ApiEvent = 'tweaks' | 'gamemode' | 'stats' | 'update' | 'activity' | 'boostProgress' | 'navigate' | 'netmon' | 'connection' | 'scan'
 
 export const API_METHODS: (keyof TachyonApi)[] = [
   'systemInfo',
@@ -147,10 +157,13 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'runBoostGroup',
   'runBoostTask',
   'boostHistory',
+  'boostProgress',
   'startupItems',
   'setStartupItem',
   'settings',
   'setSettings',
+  'sharing',
+  'sharingNotice',
   'profiles',
   'saveProfile',
   'deleteProfile',
@@ -175,6 +188,7 @@ export const API_METHODS: (keyof TachyonApi)[] = [
   'markFixed',
   'undoRepair',
   'openSettings',
+  'openPanel',
   'setRefreshRate',
   'clearForcedPriority',
   'bloatApps',

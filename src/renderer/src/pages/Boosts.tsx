@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Pencil, Play, Plus, Trash2 } from 'lucide-react'
-import type { BoostGroup, BoostRun, BoostSchedule, BoostTaskMeta } from '@shared/types'
+import type { BoostGroup, BoostProgress, BoostRun, BoostSchedule, BoostTaskMeta } from '@shared/types'
 import { api, on } from '../bridge'
 import { ago, fmtBytes, useApp } from '../state'
 import { Button, Modal, PageHead, Section, Select } from '../ui'
@@ -15,22 +15,28 @@ const SCHEDULES: { id: BoostSchedule; label: string }[] = [
 ]
 
 export function Boosts(): React.JSX.Element {
-  const { toast, confirm } = useApp()
+  const { toast, confirm, boosts } = useApp()
   const [tasks, setTasks] = useState<BoostTaskMeta[]>([])
   const [groups, setGroups] = useState<BoostGroup[]>([])
   const [history, setHistory] = useState<BoostRun[]>([])
-  const [running, setRunning] = useState<string | null>(null)
+  const [asked, setAsked] = useState<string | null>(null)
   const [editing, setEditing] = useState<BoostGroup | null>(null)
 
   useEffect(() => {
     void api.boostTasks().then(setTasks)
     void api.boostGroups().then(setGroups)
     void api.boostHistory().then(setHistory)
-    return on<BoostRun>('boost', () => {
+    return on<BoostProgress>('boostProgress', (p) => {
+      if (!p.ended) return
       void api.boostGroups().then(setGroups)
       void api.boostHistory().then(setHistory)
     })
   }, [])
+
+  // A run goes on when this page is closed, so what is running comes from the app and not from the last click.
+  const live = boosts.filter((b) => !b.ended)
+  const running = asked ?? live.find((b) => !b.background)?.key ?? null
+  const busy = (key: string): boolean => running === key || live.some((b) => b.key === key)
 
   const title = (id: string): string => tasks.find((t) => t.id === id)?.title ?? id
   const summary = (r: BoostRun): string => {
@@ -42,9 +48,9 @@ export function Boosts(): React.JSX.Element {
   }
 
   const runGroup = async (g: BoostGroup): Promise<void> => {
-    const destructive = g.tasks.map((t) => tasks.find((x) => x.id === t)).filter((t) => t?.destructive)
-    if (destructive.length && !(await confirm({ title: `Run ${g.title}?`, body: `This includes ${destructive.map((d) => d!.title.toLowerCase()).join(' and ')}, which cannot be undone.`, confirm: 'Run it', danger: true }))) return
-    setRunning(g.id)
+    const lasting = destructive(g)
+    if (lasting.length && !(await confirm({ title: `Run ${g.title}?`, body: <Lasting tasks={lasting} />, confirm: 'Run it', danger: true }))) return
+    setAsked(g.id)
     try {
       const r = await api.runBoostGroup(g.id)
       toast(`${g.title}: ${summary(r)}`, r.results.every((x) => x.ok) ? 'ok' : 'error')
@@ -53,24 +59,30 @@ export function Boosts(): React.JSX.Element {
     } catch (e) {
       toast((e as Error).message, 'error')
     } finally {
-      setRunning(null)
+      setAsked(null)
     }
   }
 
   const runTask = async (t: BoostTaskMeta): Promise<void> => {
-    if (t.destructive && !(await confirm({ title: `${t.title}?`, body: `${t.description} This cannot be undone.`, confirm: t.title, danger: true }))) return
-    setRunning(`task:${t.id}`)
+    if (t.destructive && !(await confirm({ title: `${t.title}?`, body: `${t.description} ${t.warning ?? 'This cannot be undone.'}`, confirm: t.warning ? 'Do it anyway' : t.title, danger: true }))) return
+    setAsked(`task:${t.id}`)
     try {
       const r = await api.runBoostTask(t.id)
       const res = r.results[0]
       toast(res.ok ? `${t.title}: ${res.freedBytes ? `freed ${fmtBytes(res.freedBytes)}` : (res.message ?? 'done')}` : `${t.title}: ${res.message}`, res.ok ? 'ok' : 'error')
       setHistory(await api.boostHistory())
     } finally {
-      setRunning(null)
+      setAsked(null)
     }
   }
 
+  const destructive = (g: BoostGroup): BoostTaskMeta[] => tasks.filter((t) => t.destructive && g.tasks.includes(t.id))
+
   const save = async (g: BoostGroup): Promise<void> => {
+    // On a schedule nobody is there to answer the question, so it is asked once, now.
+    const before = groups.find((x) => x.id === g.id)
+    const added = destructive(g).filter((t) => before?.schedule === 'manual' || !before?.tasks.includes(t.id))
+    if (g.schedule !== 'manual' && added.length && !(await confirm({ title: `Run ${g.title || 'this Boost-Up'} on its own?`, body: <Lasting tasks={added} scheduled />, confirm: 'Yes, run it on its own', danger: true }))) return
     setGroups(await api.saveBoostGroup(g))
     setEditing(null)
   }
@@ -100,7 +112,7 @@ export function Boosts(): React.JSX.Element {
               <button type="button" className="icon-btn" aria-label={`Edit ${g.title}`} onClick={() => setEditing(g)}>
                 <Pencil size={15} />
               </button>
-              <Button variant="primary" icon={<Play size={14} />} busy={running === g.id} disabled={!!running && running !== g.id} onClick={() => void runGroup(g)}>
+              <Button variant="primary" icon={<Play size={14} />} busy={busy(g.id)} disabled={!!running && running !== g.id} onClick={() => void runGroup(g)}>
                 Run
               </Button>
             </div>
@@ -121,7 +133,7 @@ export function Boosts(): React.JSX.Element {
                   </div>
                   <div className="row-help">{t.description}</div>
                 </div>
-                <Button busy={running === `task:${t.id}`} disabled={!!running && running !== `task:${t.id}`} onClick={() => void runTask(t)}>
+                <Button busy={busy(`task:${t.id}`)} disabled={!!running && running !== `task:${t.id}`} onClick={() => void runTask(t)}>
                   Run
                 </Button>
               </li>
@@ -168,6 +180,19 @@ export function Boosts(): React.JSX.Element {
   )
 }
 
+function Lasting({ tasks, scheduled }: { tasks: BoostTaskMeta[]; scheduled?: boolean }): React.JSX.Element {
+  return (
+    <>
+      <p>{scheduled ? 'It then does this without asking you again:' : 'It includes this, which cannot be undone:'}</p>
+      {tasks.map((t) => (
+        <p key={t.id}>
+          <b>{t.title}.</b> {t.warning ?? t.description}
+        </p>
+      ))}
+    </>
+  )
+}
+
 function GroupEditor({ group, tasks, onClose, onSave, onDelete }: { group: BoostGroup; tasks: BoostTaskMeta[]; onClose(): void; onSave(g: BoostGroup): void; onDelete?: () => void }): React.JSX.Element {
   const [g, setG] = useState(group)
   return (
@@ -201,7 +226,7 @@ function GroupEditor({ group, tasks, onClose, onSave, onDelete }: { group: Boost
       <div className="field">
         <span>Tasks, in order</span>
         <div className="picker short">
-          {tasks.map((t) => (
+          {tasks.filter((t) => !t.solo).map((t) => (
             <label key={t.id} className="pick-row">
               <input
                 type="checkbox"

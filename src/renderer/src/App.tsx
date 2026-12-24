@@ -5,6 +5,7 @@ import { AppProvider, useApp, type PageId } from './state'
 import { Button, ConfirmHost, Toasts } from './ui'
 import iconUrl from './assets/icon.svg'
 import { Ambient } from './components/Motion'
+import { BoostDock } from './components/BoostDock'
 import { Overview } from './pages/Overview'
 import { Optimize } from './pages/Optimize'
 import { NetworkPage } from './pages/Network'
@@ -109,6 +110,7 @@ function Shell(): React.JSX.Element {
           {page === 'settings' && <SettingsPage />}
         </div>
       </main>
+      <BoostDock />
       <ConfirmHost />
       <Toasts />
     </div>
@@ -132,7 +134,7 @@ function GameModeBeacon(): React.JSX.Element | null {
 }
 
 function Banners(): React.JSX.Element {
-  const { sys, update, rebootNeeded, confirm, toast } = useApp()
+  const { sys, update, rebootNeeded, confirm, toast, sharingNotice, answerSharing, go } = useApp()
   return (
     <div className="banners">
       {sys && !sys.isAdmin && (
@@ -168,6 +170,20 @@ function Banners(): React.JSX.Element {
           >
             Restart PC
           </Button>
+        </div>
+      )}
+      {sharingNotice && (
+        <div className="banner">
+          <span>Tachyon shares anonymous timings and results, so its estimates and fixes get better for everyone. Never names, files or games.</span>
+          <span className="banner-actions">
+            <Button variant="ghost" onClick={() => go('settings', 'sharing')}>
+              See what is shared
+            </Button>
+            <Button onClick={() => void answerSharing(false).then(() => toast('Sharing is off'))}>Turn it off</Button>
+            <Button variant="primary" onClick={() => void answerSharing(true)}>
+              OK
+            </Button>
+          </span>
         </div>
       )}
     </div>

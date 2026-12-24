@@ -501,6 +501,117 @@ function Get-BcdValue([string]$name) {
   return $null
 }
 
+# --- Windows features (the parts Windows can switch on and off, such as .NET 3.5 or Hyper-V) ---
+# Name -> on or off, read in one go and kept until the next status check asks for a fresh list. DISM also knows
+# about changes waiting for a restart; without administrator rights only the plain list is available.
+$global:TachyonFeatures = $null
+function Get-FeatureList {
+  if ($null -eq $global:TachyonFeatures) {
+    $l = @{}
+    try { foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $l["$($f.FeatureName)"] = ("$($f.State)" -match '^Enable') } }
+    catch {
+      $l = @{}
+      foreach ($f in @(Get-CimInstance Win32_OptionalFeature -ErrorAction SilentlyContinue)) { $l["$($f.Name)"] = ([int]$f.InstallState -eq 1) }
+    }
+    $global:TachyonFeatures = $l
+  }
+  return $global:TachyonFeatures
+}
+function Test-Features([string[]]$names, [bool]$on) {
+  $l = Get-FeatureList
+  $here = @($names | Where-Object { $l.ContainsKey($_) })
+  return ($here.Count -gt 0 -and @($here | Where-Object { [bool]$l[$_] -ne $on }).Count -eq 0)
+}
+function Set-OneFeature([string]$name, [bool]$on) {
+  if ($on) { $r = Invoke-Native 'dism.exe' @('/Online', '/Enable-Feature', "/FeatureName:$name", '/All', '/NoRestart', '/Quiet') }
+  else { $r = Invoke-Native 'dism.exe' @('/Online', '/Disable-Feature', "/FeatureName:$name", '/NoRestart', '/Quiet') }
+  $global:TachyonFeatures = $null
+  # 3010: done, and a restart finishes it.
+  if ($r.code -eq 0 -or $r.code -eq 3010) { return }
+  $code = '0x{0:X8}' -f $r.code
+  if ($on) { throw "Windows could not add $name ($code). It downloads this from Windows Update, so check your internet connection and that Windows Update is not turned off." }
+  throw "Windows could not remove $name ($code)."
+}
+# Switches features and returns how each one was. A failure halfway puts the finished ones back.
+function Switch-Features([string[]]$names, [bool]$on) {
+  $global:TachyonFeatures = $null
+  $l = Get-FeatureList
+  $was = @()
+  try {
+    foreach ($n in $names) {
+      if (-not $l.ContainsKey($n)) { continue }
+      if ([bool]$l[$n] -ne $on) { Set-OneFeature $n $on }
+      $was += @{ name = $n; on = [bool]$l[$n] }
+    }
+  } catch {
+    foreach ($w in $was) { if ($w.on -ne $on) { try { Set-OneFeature $w.name $w.on } catch {} } }
+    throw
+  }
+  return @{ items = $was }
+}
+# Undoes Switch-Features. With nothing to go back to (they were all like this already), off still has to mean off.
+function Undo-Features($state, [string[]]$names, [bool]$on) {
+  $global:TachyonFeatures = $null
+  $l = Get-FeatureList
+  $had = @()
+  if ($null -ne $state) { $had = @(@($state.items) | Where-Object { $_ -and [bool]$_.on -eq $on } | ForEach-Object { [string]$_.name }) }
+  if (@($names | Where-Object { $had -notcontains $_ -and $l.ContainsKey($_) }).Count -eq 0) { $had = @() }
+  for ($i = $names.Count - 1; $i -ge 0; $i--) {
+    $n = $names[$i]
+    if ($had -contains $n -or -not $l.ContainsKey($n) -or [bool]$l[$n] -ne $on) { continue }
+    Set-OneFeature $n (-not $on)
+  }
+}
+
+# --- Pages hidden in Settings: one value holds them all, as "hide:home;aicomponents" ---
+$global:TachyonPages = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer'
+function Get-HiddenPages {
+  $v = [string](Read-Reg $global:TachyonPages 'SettingsPageVisibility').value
+  if ($v -notmatch '^\s*hide:') { return }
+  return @(($v -replace '^\s*hide:', '') -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+}
+function Set-PageHidden([string]$page, [bool]$hide) {
+  $v = [string](Read-Reg $global:TachyonPages 'SettingsPageVisibility').value
+  if ($v -match '^\s*showonly:') { throw 'Another program or your organization already decides which Settings pages are shown.' }
+  $pages = @(Get-HiddenPages | Where-Object { $_ -ne $page })
+  if ($hide) { $pages += $page }
+  if ($pages.Count -gt 0) { Write-Reg $global:TachyonPages 'SettingsPageVisibility' 'String' ('hide:' + ($pages -join ';')) }
+  else { Remove-Reg $global:TachyonPages 'SettingsPageVisibility' }
+}
+
+# --- "Nobody may do this here": a deny entry for everyone on one file or folder ---
+function Get-DenyRules($acl, [int]$rights) {
+  return @($acl.GetAccessRules($true, $false, [System.Security.Principal.SecurityIdentifier]) | Where-Object { "$($_.AccessControlType)" -eq 'Deny' -and $_.IdentityReference.Value -eq 'S-1-1-0' -and [int]$_.FileSystemRights -eq $rights })
+}
+function Test-Denied([string]$path, [int]$rights) {
+  try { return (@(Get-DenyRules (Get-Item -LiteralPath $path -Force -ErrorAction Stop).GetAccessControl('Access') $rights).Count -gt 0) } catch { return $false }
+}
+function Set-Denied([string]$path, [int]$rights, [bool]$on, [string]$inherit = 'None') {
+  $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop
+  $acl = $item.GetAccessControl('Access')
+  $old = @(Get-DenyRules $acl $rights)
+  if ($on) {
+    if ($old.Count -gt 0) { return }
+    $everyone = New-Object System.Security.Principal.SecurityIdentifier 'S-1-1-0'
+    if ($item.PSIsContainer) { $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($everyone, [System.Security.AccessControl.FileSystemRights]$rights, [System.Security.AccessControl.InheritanceFlags]$inherit, [System.Security.AccessControl.PropagationFlags]::None, [System.Security.AccessControl.AccessControlType]::Deny) }
+    else { $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($everyone, [System.Security.AccessControl.FileSystemRights]$rights, [System.Security.AccessControl.AccessControlType]::Deny) }
+    $acl.AddAccessRule($rule)
+  } else {
+    if ($old.Count -eq 0) { return }
+    foreach ($r in $old) { $acl.RemoveAccessRuleSpecific($r) }
+  }
+  $item.SetAccessControl($acl)
+}
+
+# The scheduled tasks behind Windows Update, as task objects with their folder.
+function Get-UpdateTasks {
+  try { $svc = New-Object -ComObject Schedule.Service; $svc.Connect() } catch { return }
+  foreach ($dir in @('\Microsoft\Windows\InstallService', '\Microsoft\Windows\UpdateOrchestrator', '\Microsoft\Windows\UpdateAssistant', '\Microsoft\Windows\WaaSMedic', '\Microsoft\Windows\WindowsUpdate', '\Microsoft\WindowsUpdate')) {
+    try { $list = $svc.GetFolder($dir).GetTasks(1) } catch { continue }
+    foreach ($t in @($list)) { [pscustomobject]@{ path = $dir; name = [string]$t.Name; task = $t } }
+  }
+}
+
 # Deletes files (and then empty folders) under $dir. Returns bytes freed. Locked files are skipped.
 function Clear-Folder([string]$dir, [double]$minAgeHours = 0) {
   if (-not $dir -or -not (Test-Path -LiteralPath $dir)) { return [int64]0 }

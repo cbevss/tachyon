@@ -4,8 +4,8 @@
 import type { BloatApp, BloatResult } from '@shared/types'
 import { ps, psq } from './ps'
 
-/** Package names (wildcards allowed) and what people know them as. */
-export const BLOAT_APPS: (BloatApp & { match: string[] })[] = [
+/** Package names (wildcards allowed) and what people know them as. `store` is the app's number in the Microsoft Store. */
+export const BLOAT_APPS: (BloatApp & { match: string[]; store?: string; own?: 'edge' | 'onedrive' })[] = [
   { id: 'news', title: 'Microsoft News', description: 'News feed app that refreshes headlines in the background.', recommended: true, match: ['Microsoft.BingNews'] },
   { id: 'weather', title: 'Weather', description: 'MSN Weather, with its own live tile and background refresh.', recommended: true, match: ['Microsoft.BingWeather'] },
   { id: 'bingsearch', title: 'Bing Search', description: 'The Bing app newer Windows 11 builds add alongside Start search.', recommended: true, match: ['Microsoft.BingSearch'] },
@@ -66,6 +66,48 @@ export const BLOAT_APPS: (BloatApp & { match: string[] })[] = [
   { id: 'mediaplayer', title: 'Media Player', description: 'The default music and video player.', recommended: false, caution: 'Music and video files will need another player.', match: ['Microsoft.ZuneMusic'] },
   { id: 'camera', title: 'Camera', description: 'Webcam app. Other apps can still use the camera.', recommended: false, match: ['Microsoft.WindowsCamera'] },
   {
+    id: 'widgets',
+    title: 'Widgets',
+    description: 'The news and weather board behind the taskbar, with the parts that keep it up to date in the background.',
+    recommended: false,
+    caution: 'The Widgets button stops working. "Turn off Widgets" below only hides it and is easier to undo.',
+    match: ['MicrosoftWindows.Client.WebExperience', 'Microsoft.WidgetsPlatformRuntime', 'Microsoft.StartExperiencesApp'],
+    store: '9MSSGKG348SP'
+  },
+  { id: 'paint', title: 'Paint', description: 'The drawing app that comes with Windows.', recommended: false, caution: 'Remove it only if you edit pictures in another program.', match: ['Microsoft.Paint'], store: '9PCFS5B6T72H' },
+  { id: 'notepad', title: 'Notepad', description: 'The text editor that opens config and log files.', recommended: false, caution: 'Text and config files will need another editor. Windows falls back to its old, simpler Notepad.', match: ['Microsoft.WindowsNotepad'], store: '9MSMLRH6LZF3' },
+  { id: 'snipping', title: 'Snipping Tool', description: 'Takes screenshots and records the screen.', recommended: false, caution: 'Win+Shift+S and the Print Screen key no longer take a screenshot.', match: ['Microsoft.ScreenSketch'], store: '9MZ95KL8MR0L' },
+  { id: 'calculator', title: 'Calculator', description: 'The calculator that comes with Windows.', recommended: false, match: ['Microsoft.WindowsCalculator'], store: '9WZDNCRFHVN5' },
+  { id: 'photos', title: 'Photos', description: 'Opens pictures and short videos, and syncs them with OneDrive.', recommended: false, caution: 'Pictures will need another app to open in.', match: ['Microsoft.Windows.Photos'], store: '9WZDNCRFJBH4' },
+  {
+    id: 'onedrive',
+    title: 'OneDrive',
+    description: 'Microsoft’s cloud storage, which starts with Windows and syncs in the background. "Turn off OneDrive" below stops it without removing it.',
+    recommended: false,
+    caution: 'Syncing stops for good. Files on this PC stay where they are, but files that only exist in the cloud can then only be opened on onedrive.com. Tachyon refuses if your Desktop, Documents or Pictures are stored in OneDrive.',
+    match: [],
+    own: 'onedrive'
+  },
+  {
+    id: 'edge',
+    title: 'Microsoft Edge',
+    description: 'The browser Windows comes with. The part of it that other apps use to show web pages (WebView2) stays.',
+    recommended: false,
+    caution: 'Windows does not expect Edge to be missing: links in Widgets, Start search and some help pages do nothing without it, and a big Windows update can bring it back. Your Edge profile stays on the PC. Tachyon refuses if Edge is your only browser.',
+    match: [],
+    store: 'XPFFTQ037JWMHS',
+    own: 'edge'
+  },
+  {
+    id: 'xboxsignin',
+    title: 'Xbox sign-in',
+    description: 'Signs you in to Xbox inside games. Only worth removing on a PC that never plays anything from Microsoft.',
+    recommended: false,
+    caution: 'Minecraft, Forza, Halo, Sea of Thieves, everything from Game Pass and any other game with an Xbox account can no longer sign in, on Steam too.',
+    match: ['Microsoft.XboxIdentityProvider', 'Microsoft.Xbox.TCUI'],
+    store: '9WZDNCRD1HKW'
+  },
+  {
     id: 'xboxapp',
     title: 'Xbox app',
     description: 'Storefront for PC Game Pass and Microsoft Store games.',
@@ -84,15 +126,13 @@ export const BLOAT_APPS: (BloatApp & { match: string[] })[] = [
 ]
 
 /**
- * Never removed: the Store and its installer, Xbox sign-in and Gaming Services (games need them),
+ * Never removed: the Store and its installer, Gaming Services (Game Pass games need them),
  * runtime frameworks, Windows Security and the shell itself.
  */
 export const PROTECTED_PACKAGES = [
   'Microsoft.WindowsStore',
   'Microsoft.StorePurchaseApp',
   'Microsoft.DesktopAppInstaller',
-  'Microsoft.XboxIdentityProvider',
-  'Microsoft.Xbox.TCUI',
   'Microsoft.GamingServices',
   'Microsoft.XboxGameCallableUI',
   'Microsoft.VCLibs',
@@ -111,10 +151,13 @@ export const PROTECTED_PACKAGES = [
   'Microsoft.WebExperience'
 ]
 
+/** Parts of Windows' own "Client" family that are ordinary apps. The rest of that family is the desktop itself. */
+const REMOVABLE = ['MicrosoftWindows.Client.WebExperience']
+
 /** Package match patterns that would hit a protected package. Used by the tests and checked again before every removal. */
 export function protectedHits(patterns: string[]): string[] {
   const re = (p: string): RegExp => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`, 'i')
-  return patterns.filter((p) => PROTECTED_PACKAGES.some((name) => re(p).test(name) || re(`${name}*`).test(p)))
+  return patterns.filter((p) => !REMOVABLE.includes(p) && PROTECTED_PACKAGES.some((name) => re(p).test(name) || re(`${name}*`).test(p)))
 }
 
 const BY_ID = new Map(BLOAT_APPS.map((a) => [a.id, a]))
@@ -126,13 +169,82 @@ function find(id: string): (typeof BLOAT_APPS)[number] {
   return a
 }
 
+/** Edge and OneDrive are ordinary programs, not Store apps: each has its own way in and out. */
+const EDGE_DIR = String.raw`$edge = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Microsoft\Edge\Application'`
+const ONEDRIVE_EXES = String.raw`@("$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe", "$([Environment]::GetFolderPath('ProgramFiles'))\Microsoft OneDrive\OneDrive.exe", "$([Environment]::GetFolderPath('ProgramFilesX86'))\Microsoft OneDrive\OneDrive.exe")`
+
+export const OWN_INSTALLED = String.raw`
+  $own = @()
+  ${EDGE_DIR}
+  if (Test-Path -LiteralPath "$edge\msedge.exe") { $own += 'edge' }
+  if (@(${ONEDRIVE_EXES} | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0) { $own += 'onedrive' }`
+
+export const REMOVE_EDGE = String.raw`
+  $others = @(@(Get-SubKeyNames 'HKLM\SOFTWARE\Clients\StartMenuInternet') + @(Get-SubKeyNames 'HKCU\SOFTWARE\Clients\StartMenuInternet') | Where-Object { $_ -and $_ -notmatch 'Edge|IEXPLORE' })
+  if ($others.Count -eq 0) { throw 'Edge is the only browser on this PC. Install another one first.' }
+  ${EDGE_DIR}
+  if (-not (Test-Path -LiteralPath "$edge\msedge.exe")) { return $true }
+  $setup = Get-ChildItem -Path "$edge\*\Installer\setup.exe" -ErrorAction SilentlyContinue | Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
+  if (-not $setup) { throw 'Edge has no uninstaller on this PC.' }
+  Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  # The uninstaller only goes ahead when the Edge from the first Windows 10 days is there too. An empty file is enough.
+  $old = "$env:SystemRoot\SystemApps\Microsoft.MicrosoftEdge_8wekyb3d8bbwe"
+  $madeDir = -not (Test-Path -LiteralPath $old)
+  $madeFile = -not (Test-Path -LiteralPath "$old\MicrosoftEdge.exe")
+  if ($madeDir) { New-Item -ItemType Directory -Path $old -Force -ErrorAction Stop | Out-Null }
+  if ($madeFile) { New-Item -ItemType File -Path "$old\MicrosoftEdge.exe" -Force -ErrorAction Stop | Out-Null }
+  try {
+    $p = Start-Process -FilePath $setup.FullName -ArgumentList '--uninstall', '--system-level', '--force-uninstall' -PassThru -WindowStyle Hidden -ErrorAction Stop
+    for ($t = 0; $t -lt 240 -and (Test-Path -LiteralPath "$edge\msedge.exe"); $t++) {
+      if ($p.HasExited -and $t -gt 20) { break }
+      Start-Sleep -Seconds 1
+    }
+  } finally {
+    if ($madeFile) { Remove-Item -LiteralPath "$old\MicrosoftEdge.exe" -Force -ErrorAction SilentlyContinue }
+    if ($madeDir) { Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue }
+  }
+  if (Test-Path -LiteralPath "$edge\msedge.exe") { throw 'Windows kept Edge. Its uninstaller refused on this version of Windows.' }
+  return $true`
+
+export const REMOVE_ONEDRIVE = String.raw`
+  foreach ($n in @('Desktop', 'Personal', 'My Pictures')) {
+    if ([string](Read-Reg 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' $n).value -match '\\OneDrive') {
+      throw 'Your Desktop, Documents or Pictures folder is stored in OneDrive. First stop that in OneDrive under Settings, Sync and backup, Manage backup.'
+    }
+  }
+  # Only installers from folders ordinary programs cannot write to are started with administrator rights.
+  $jobs = @()
+  $machine = Get-ChildItem -Path "$([Environment]::GetFolderPath('ProgramFiles'))\Microsoft OneDrive\*\OneDriveSetup.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  if ($machine) { $jobs += ,@($machine.FullName, @('/uninstall', '/allusers')) }
+  $system = @("$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if ($system -and (Test-Path -LiteralPath "$env:LOCALAPPDATA\Microsoft\OneDrive\OneDrive.exe")) { $jobs += ,@($system, @('/uninstall')) }
+  if ($jobs.Count -eq 0) { throw 'Windows has no OneDrive uninstaller on this PC. Remove OneDrive in Settings under Apps, Installed apps.' }
+  Get-Process OneDrive, FileCoAuth -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  foreach ($j in $jobs) { Start-Process -FilePath $j[0] -ArgumentList $j[1] -Wait -WindowStyle Hidden -ErrorAction Stop }
+  $exes = ${ONEDRIVE_EXES}
+  for ($t = 0; $t -lt 60 -and @($exes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0; $t++) { Start-Sleep -Seconds 1 }
+  if (@($exes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0) { throw 'Windows kept OneDrive. Remove it in Settings under Apps, Installed apps.' }
+  return $true`
+
+export const RESTORE_ONEDRIVE = String.raw`
+  $system = @("$env:SystemRoot\System32\OneDriveSetup.exe", "$env:SystemRoot\SysWOW64\OneDriveSetup.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+  if (-not $system) { return $false }
+  Start-Process -FilePath $system -ArgumentList '/silent' -WindowStyle Hidden -ErrorAction Stop
+  $exes = ${ONEDRIVE_EXES}
+  for ($t = 0; $t -lt 120; $t++) {
+    if (@($exes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0) { return $true }
+    Start-Sleep -Seconds 1
+  }
+  return $false`
+
 /** Which listed apps are installed for the signed-in user. */
 export async function installedBloat(): Promise<Set<string>> {
   const r = await ps.run<string[] | string | null>(
     String.raw`
     $names = @(Get-AppxPackage -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
-    $out = @()
-    foreach ($a in ${psq(BLOAT_APPS.map((a) => ({ id: a.id, match: a.match })))}) {
+    ${OWN_INSTALLED}
+    $out = @($own)
+    foreach ($a in ${psq(BLOAT_APPS.filter((a) => a.match.length).map((a) => ({ id: a.id, match: a.match })))}) {
       foreach ($m in @($a.match)) {
         if (@($names | Where-Object { $_ -like $m }).Count -gt 0) { $out += $a.id; break }
       }
@@ -186,7 +298,8 @@ export const RESTORE_SCRIPT = String.raw`
 export async function removeBloat(id: string, everyone: boolean): Promise<BloatResult> {
   const a = find(id)
   try {
-    await ps.run(`$Match = ${psq(a.match)}; $Everyone = ${everyone ? '$true' : '$false'}\n${REMOVE_SCRIPT}`, 300_000)
+    if (a.own) await ps.run(a.own === 'edge' ? REMOVE_EDGE : REMOVE_ONEDRIVE, 300_000)
+    else await ps.run(`$Match = ${psq(a.match)}; $Everyone = ${everyone ? '$true' : '$false'}\n${REMOVE_SCRIPT}`, 300_000)
     return { id, ok: true }
   } catch (e) {
     return { id, ok: false, error: (e as Error).message }
@@ -196,6 +309,8 @@ export async function removeBloat(id: string, everyone: boolean): Promise<BloatR
 export async function restoreBloat(id: string): Promise<BloatResult> {
   const a = find(id)
   try {
+    if (a.own === 'edge') return { id, ok: true, via: 'store' }
+    if (a.own === 'onedrive') return { id, ok: true, via: (await ps.run<boolean>(RESTORE_ONEDRIVE, 180_000)) ? 'local' : 'web' }
     const local = await ps.run<boolean>(`$Match = ${psq(a.match)}\n${RESTORE_SCRIPT}`, 300_000)
     return { id, ok: true, via: local ? 'local' : 'store' }
   } catch (e) {
@@ -203,6 +318,9 @@ export async function restoreBloat(id: string): Promise<BloatResult> {
   }
 }
 
-export function storeSearchUrl(id: string): string {
-  return `ms-windows-store://search/?query=${encodeURIComponent(find(id).title)}`
+/** Where to get an app again when Windows no longer has it. */
+export function reinstallUrl(id: string): string {
+  const a = find(id)
+  if (a.own === 'onedrive') return 'https://www.microsoft.com/microsoft-365/onedrive/download'
+  return a.store ? `ms-windows-store://pdp/?ProductId=${a.store}` : `ms-windows-store://search/?query=${encodeURIComponent(a.title)}`
 }

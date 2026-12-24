@@ -1,4 +1,5 @@
 import type { TweakDef } from './types'
+import { hiddenPage, WINDOWS_TWEAKS } from './catalog-windows'
 import { nvidiaDrs } from '../nvidia'
 import { psq } from '../ps'
 import { setMouseAcceleration } from '../native'
@@ -186,6 +187,9 @@ function captureApp(find: string, exeNames: string[]): Pick<TweakDef, 'applicabl
     .join('\n')
   return wantsTweak(wants, `${find}\nreturn (@($exes | Where-Object { Test-Path -LiteralPath $_ }).Count -gt 0)`, `$wants = @()\n${wants}\nforeach ($w in $wants) { if ($w.kind -eq 'String') { Remove-Reg $w.path $w.name } }\n${undo}`)
 }
+
+/** The two entries that bring back the full right-click menu, as a PowerShell list. */
+const CLASSIC_MENU = `@('{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}', '{51668040-5e31-4023-bbe3-149163bd80f1}')`
 
 const AMD_TASKS = String.raw`@(@('\', 'StartDVR'), @('\', 'AMDInstallLauncher'), @('\', 'AMDLinkUpdate'), @('\', 'ModifyLinkUpdate'), @('\', 'AMDScoSupportTypeUpdate'))`
 
@@ -1533,16 +1537,22 @@ export const TWEAKS: TweakDef[] = [
     reboot: true,
     applicable: String.raw`return ([Environment]::OSVersion.Version.Build -ge 22000)`,
     script: {
+      // The second one is needed since the November 2026 Windows update, which ignores the first on its own.
       check: String.raw`
-        $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32', $false)
-        if ($null -eq $k) { return $false }
-        try { return ($k.GetValueNames() -contains '' -and [string]$k.GetValue('') -eq '') } finally { $k.Close() }`,
+        foreach ($c in ${CLASSIC_MENU}) {
+          $k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Software\Classes\CLSID\$c\InprocServer32", $false)
+          if ($null -eq $k) { return $false }
+          try { if (-not ($k.GetValueNames() -contains '' -and [string]$k.GetValue('') -eq '')) { return $false } } finally { $k.Close() }
+        }
+        return $true`,
       apply: String.raw`
-        $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32', $true)
-        try { $k.SetValue('', '', [Microsoft.Win32.RegistryValueKind]::String) } finally { $k.Close() }
+        foreach ($c in ${CLASSIC_MENU}) {
+          $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\CLSID\$c\InprocServer32", $true)
+          try { $k.SetValue('', '', [Microsoft.Win32.RegistryValueKind]::String) } finally { $k.Close() }
+        }
         return @{ created = $true }`,
       revert: String.raw`
-        [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree('Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}', $false)`
+        foreach ($c in ${CLASSIC_MENU}) { [Microsoft.Win32.Registry]::CurrentUser.DeleteSubKeyTree("Software\Classes\CLSID\$c", $false) }`
     }
   },
   {
@@ -3803,7 +3813,7 @@ export const TWEAKS: TweakDef[] = [
     impact: 1,
     risk: 'safe',
     reboot: false,
-    reg: [{ path: 'HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer', name: 'SettingsPageVisibility', kind: 'String', value: 'hide:home' }]
+    script: hiddenPage('home')
   },
   {
     id: 'visuals.verbose',
@@ -4553,7 +4563,8 @@ export const TWEAKS: TweakDef[] = [
         if ($null -ne $State -and $State.was -eq 'Disabled') { return }
         Set-WindowsReservedStorageState -State Enabled -ErrorAction Stop | Out-Null`
     }
-  }
+  },
+  ...WINDOWS_TWEAKS
 ]
 
 export const TWEAK_MAP = new Map(TWEAKS.map((t) => [t.id, t]))

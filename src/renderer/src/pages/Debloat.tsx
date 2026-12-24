@@ -61,7 +61,7 @@ export function Debloat(): React.JSX.Element {
               <b>{a.title}:</b> {a.caution}
             </p>
           ))}
-          <p>Each one can be reinstalled from this page or the Microsoft Store.</p>
+          <p>{list.length === 1 ? 'It' : 'Each one'} can be reinstalled from this page.</p>
         </>
       ),
       confirm: 'Remove',
@@ -90,6 +90,7 @@ export function Debloat(): React.JSX.Element {
     try {
       const r = await api.restoreBloat(a.id)
       if (!r.ok) toast(`${a.title}: ${r.error}`, 'error')
+      else if (r.via === 'web') toast(`Windows no longer has ${a.title}, so Microsoft’s download page is open.`, 'info')
       else if (r.via === 'store') toast(`Windows no longer has ${a.title}, so the Microsoft Store is open to reinstall it.`, 'info')
       else toast(`${a.title} is back`)
       await load(true)
@@ -190,8 +191,8 @@ export function Debloat(): React.JSX.Element {
       </Section>
 
       <p className="footnote">
-        Tachyon never removes the Microsoft Store, Xbox sign-in, Gaming Services, Windows Security or the runtimes apps are built on, and it leaves Windows Update and Microsoft
-        Defender alone. Games and launchers depend on them.
+        Tachyon never removes the Microsoft Store, Gaming Services, Windows Security or the runtimes apps are built on, and nothing on this page touches Windows Update or Microsoft
+        Defender. Games and launchers depend on them.
       </p>
     </div>
   )

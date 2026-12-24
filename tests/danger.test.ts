@@ -30,7 +30,7 @@ describe('dangerous changes', () => {
 
   it('cover the security protections', () => {
     for (const t of TWEAKS.filter((x) => x.category === 'security' && x.id !== 'security.uacdim')) expect(t.risk, t.id).toBe('dangerous')
-    for (const id of ['latency.hvci', 'latency.vbs', 'latency.spectre', 'latency.mitigations', 'memory.pagefile', 'updates.auto', 'power.idle']) {
+    for (const id of ['latency.hvci', 'latency.vbs', 'latency.spectre', 'latency.mitigations', 'memory.pagefile', 'updates.auto', 'updates.off', 'features.ssh', 'power.idle']) {
       expect(TWEAKS.find((t) => t.id === id)?.risk, id).toBe('dangerous')
     }
   })

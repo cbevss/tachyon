@@ -1,0 +1,68 @@
+# Turns changes on and off again for real, and tries what cannot be undone, on machines GitHub throws away afterwards.
+# Runs by hand (Actions, On and off, Run workflow), or on a push to a branch named here while working on new changes.
+name: On and off
+
+on:
+  push:
+    branches: [boost-eta]
+  workflow_dispatch:
+    inputs:
+      tweaks:
+        description: 'Ids of the changes to test, separated by commas. Empty: the ones new in this version.'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: onoff-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+        part: ['tweaks:features.a', 'tweaks:features.b', 'tweaks:rest', 'apps', 'task:sys.diskcheck,sys.winget,sys.bitlocker,clean.oldwindows', 'task:clean.resetbase']
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Test
+        shell: bash
+        env:
+          PART: ${{ matrix.part }}
+          TWEAKS: ${{ inputs.tweaks }}
+          TACHYON_RESULTS: results.txt
+        run: |
+          case "$PART" in
+            tweaks:*)
+              export TACHYON_ROUNDTRIP=1 TACHYON_BACKUP_FILE=backups.json
+              new=$(node -e "
+                const s = require('fs').readFileSync('src/shared/catalog-meta.ts', 'utf8')
+                console.log((/NEW_IN_THIS_VERSION[^=]*= \[([^\]]*)\]/.exec(s)[1].match(/[a-z]+\.[a-z0-9]+/g) || []).join('\n'))")
+              if [ -n "$TWEAKS" ]; then new=$(echo "$TWEAKS" | tr ',' '\n'); fi
+              slow='^features\.(hyperv|wsl|sandbox|nfs)$'
+              quick='^features\.(dotnet35|directplay|mediaplayer|ssh)$'
+              case "$PART" in
+                *.a) list=$(echo "$new" | grep -E "$quick" || true) ;;
+                *.b) list=$(echo "$new" | grep -E "$slow" || true) ;;
+                *) list=$(printf '%s\nvisuals.contextmenu\nvisuals.settingshome\n' "$new" | grep -Ev "$slow|$quick" || true) ;;
+              esac
+              if [ -z "$list" ]; then echo 'Nothing to test in this part.'; exit 0; fi
+              export TACHYON_ONLY=$(echo "$list" | paste -sd, -)
+              npx vitest run tests/verify.test.ts --reporter=verbose ;;
+            *)
+              export TACHYON_THROWAWAY=1 TACHYON_PART="$PART"
+              npx vitest run tests/throwaway.test.ts --reporter=verbose ;;
+          esac
+      - name: What happened
+        if: always()
+        shell: bash
+        run: cat results.txt 2>/dev/null || echo 'No results'

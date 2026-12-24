@@ -167,6 +167,8 @@ export function NetworkPage(): React.JSX.Element {
   const conn = netState.connection
   // Changes for the kind of connection you are not using right now are hidden, not shown greyed out.
   const hidden = conn?.type === 'ethernet' ? CONNECTION_ONLY.wifi : conn?.type === 'wifi' ? CONNECTION_ONLY.ethernet : []
+  // A DNS that leaves sites out is something to choose on purpose, so it is never the one held up as fastest.
+  const fastestDns = dns?.find((r) => r.median !== undefined && !r.blocks)?.id
   const shown = NETWORK_TWEAKS.filter((id) => id !== 'net.dns' && !(hidden.includes(id) && tweaks.find((t) => t.id === id)?.state === 'unsupported'))
   const netItems = tweaks.filter((t) => shown.includes(t.id))
 
@@ -394,17 +396,20 @@ export function NetworkPage(): React.JSX.Element {
       >
         {!dns ? (
           <Empty title="DNS decides how fast games find their servers">
-            Tachyon looks up game and launcher addresses through your current DNS and four public ones, then lets you switch to the fastest. Your previous DNS is saved and can be put back.
+            Tachyon looks up game and launcher addresses through your current DNS and eight public ones, some of which also block malware, ads or adult sites, then lets you switch. Your previous DNS is saved and can be put back.
           </Empty>
         ) : (
           <ul className="rows">
-            {dns.map((r, i) => (
+            {dns.map((r) => (
               <li key={r.id} className="row">
                 <div className="row-text">
                   <div className="row-title">
-                    {r.title} {i === 0 && r.median !== undefined && <span className="tag accent">Fastest</span>} {r.current && <span className="tag">In use</span>}
+                    {r.title} {r.id === fastestDns && <span className="tag accent">Fastest</span>} {r.blocks && <span className="tag">Filters</span>} {r.current && <span className="tag">In use</span>}
                   </div>
-                  <div className="row-help">{r.servers.filter((s) => !s.includes(':')).join(', ')}</div>
+                  <div className="row-help">
+                    {r.servers.filter((s) => !s.includes(':')).join(', ')}
+                    {r.blocks && `. Blocks ${r.blocks}.`}
+                  </div>
                 </div>
                 <span className="net-num">{r.median === undefined ? 'No answer' : ms(r.median)}</span>
                 <span className="net-sub">{r.failed ? `${r.failed} of ${r.total} failed` : ''}</span>

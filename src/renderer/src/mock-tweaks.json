@@ -3,7 +3,7 @@
     "id": "power.plan",
     "category": "power",
     "title": "Tachyon performance power plan",
-    "description": "Creates and activates a plan built on Ultimate Performance: CPU never drops below full clocks, every core stays unparked, and PCIe, USB and disk power saving are off. Your previous plan is restored when you turn this off.",
+    "description": "Creates and activates a plan built on Ultimate Performance, then sets 55 power settings, most of them hidden from the Windows power options: full clocks and no parking on every core, aggressive turbo, fast cores first on hybrid processors, and no power saving on the graphics card link, NVMe and SATA drives, USB, Wi-Fi or the graphics driver. Processor idle states stay on, so it does not cook an idle PC. Your previous plan is restored when you turn this off.",
     "impact": 3,
     "risk": "safe",
     "reboot": false
@@ -192,7 +192,7 @@
   },
   {
     "id": "graphics.msi",
-    "category": "graphics",
+    "category": "devices",
     "title": "Message-signaled interrupts for the GPU",
     "description": "Switches your graphics card from shared line-based interrupts to MSI, which cuts interrupt latency and DPC spikes. Most new drivers already do this; Tachyon makes sure.",
     "impact": 2,
@@ -264,7 +264,7 @@
   },
   {
     "id": "input.usbpower",
-    "category": "input",
+    "category": "devices",
     "title": "Keep controllers and USB devices awake",
     "description": "Clears \"Allow the computer to turn off this device to save power\" on USB hubs, input devices and Bluetooth radios. Stops controllers, wireless dongles and headsets from dropping out or taking a moment to wake after you stop touching them.",
     "impact": 2,
@@ -535,7 +535,7 @@
   },
   {
     "id": "privacy.edge",
-    "category": "privacy",
+    "category": "apps",
     "title": "Stop Edge running in the background",
     "description": "Turns off Startup Boost and background mode, so Microsoft Edge uses no RAM or CPU when its window is closed.",
     "impact": 2,
@@ -1038,7 +1038,7 @@
     "id": "latency.dep",
     "category": "latency",
     "title": "Turn off Data Execution Prevention",
-    "description": "Sets the boot option that switches Data Execution Prevention off for all of Windows. Found in old tuning guides; listed here for completeness. Needs a restart.",
+    "description": "Sets the boot option that switches Data Execution Prevention off for all of Windows. Found in old tuning guides; listed here for completeness. Windows locks this option while Secure Boot is on, so it is not available on those PCs. Needs a restart.",
     "impact": 1,
     "risk": "dangerous",
     "reboot": true,
@@ -1056,7 +1056,7 @@
   },
   {
     "id": "input.queue",
-    "category": "input",
+    "category": "devices",
     "title": "Smaller mouse and keyboard buffers",
     "description": "Shrinks the queue Windows keeps for mouse and keyboard input from 100 events to 32, so input cannot pile up behind a busy system. Needs a restart.",
     "impact": 1,
@@ -1194,6 +1194,1384 @@
     "warning": "The firewall keeps other devices from connecting to services on this PC. With it off, anything on your network, and on public Wi-Fi everyone in the room, can reach file sharing, remote access and any game server or tool that listens for connections. It does not make games faster; allowing one game through the firewall fixes the same problems safely."
   },
   {
+    "id": "power.waketimers",
+    "category": "power",
+    "title": "Stop wake timers",
+    "description": "Stops scheduled tasks and updates from waking the PC out of sleep on your current plan, so it does not turn itself on at night to run maintenance.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.narrator",
+    "category": "input",
+    "title": "Turn off the Narrator shortcut",
+    "description": "Stops Win + Ctrl + Enter from starting the Narrator screen reader, which talks over the game and steals focus when you hit it by accident.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.printscreen",
+    "category": "input",
+    "title": "Keep Print Screen for games",
+    "description": "Stops the Print Screen key from opening the Snipping Tool overlay, which pulls you out of a fullscreen game. The key goes back to copying the screen, and game and launcher screenshot keys work again.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.llmnr",
+    "category": "network",
+    "title": "Turn off local name broadcasts",
+    "description": "Stops Windows from shouting every name it cannot resolve to the whole local network (LLMNR). Less chatter on the connection, and it closes a well-known way for another device on the network to capture your sign-in.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "On a home network without its own DNS, reaching another PC or a NAS by name can stop working. Use its IP address, or turn this off again."
+  },
+  {
+    "id": "net.hotspot",
+    "category": "network",
+    "title": "Stop Wi-Fi joining suggested hotspots",
+    "description": "Stops Windows from connecting on its own to open hotspots and networks it thinks are good, so the PC never hops to a slower or unsafe network behind your back.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.negcache",
+    "category": "network",
+    "title": "Do not remember failed lookups",
+    "description": "Stops Windows from caching a failed name lookup. When a game or login server drops for a moment, the next attempt asks again straight away instead of failing from memory for several seconds.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.ports",
+    "category": "network",
+    "title": "More outgoing connections",
+    "description": "Raises the number of ports Windows can use for outgoing connections and frees closed ones after 30 seconds instead of two minutes. Helps when you host game servers, seed downloads or run many launchers at once. Needs a restart.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "memory.storagesense",
+    "category": "memory",
+    "title": "Turn off Storage Sense",
+    "description": "Stops Windows from running its automatic clean-up in the background and deleting files from Downloads and the Recycle Bin on its own. Use Boost-Ups to clean when you choose to.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Windows no longer frees space by itself when the drive fills up. Run a clean-up from Boost-Ups now and then."
+  },
+  {
+    "id": "services.hyperv",
+    "category": "services",
+    "title": "Turn off virtual machine guest services",
+    "description": "Disables the eight services Windows only uses when it is itself running inside a Hyper-V virtual machine. On a real PC they do nothing. Hyper-V, WSL and emulators on this PC keep working.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "If this copy of Windows runs inside a virtual machine, leave this off: time sync, clean shutdown and copy and paste with the host stop working."
+  },
+  {
+    "id": "services.troubleshoot",
+    "category": "services",
+    "title": "Turn off troubleshooting services",
+    "description": "Disables the services behind the automatic \"recommended troubleshooting\" and the diagnostics collector, which wake up in the background to look for problems to fix on their own.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "The troubleshooters in Settings and Get Help do not run while this is on."
+  },
+  {
+    "id": "privacy.inventory",
+    "category": "privacy",
+    "title": "Stop app inventory and usage recording",
+    "description": "Stops the Inventory Collector that catalogs every program, driver and file on the PC for Microsoft, the Application Impact Telemetry that measures how you use them, and the Steps Recorder.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.edgedata",
+    "category": "apps",
+    "title": "Quiet Microsoft Edge",
+    "description": "Turns off the extras Edge runs alongside browsing: diagnostic data, personalised ads from your history, the shopping assistant, the sidebar, feature recommendations and the desktop shortcut it puts back after every update.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Edge shows \"Managed by your organization\" in its menu while this is on, and these settings are greyed out inside Edge."
+  },
+  {
+    "id": "privacy.chrome",
+    "category": "apps",
+    "title": "Stop Chrome running in the background",
+    "description": "Stops Google Chrome from staying in memory after you close its last window, where its extensions and notifications keep running while you play.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Chrome shows \"Managed by your organization\" in its menu while this is on. Web apps and extensions that need Chrome running all the time stop when you close it."
+  },
+  {
+    "id": "privacy.sync",
+    "category": "privacy",
+    "title": "Turn off settings sync",
+    "description": "Stops Windows from uploading your settings, passwords, themes and app list to your Microsoft account and pulling them down to other PCs.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Your settings no longer follow you to another PC, and a reinstall of Windows does not bring them back from the cloud."
+  },
+  {
+    "id": "privacy.experiments",
+    "category": "privacy",
+    "title": "Turn off Windows experiments",
+    "description": "Stops Microsoft from switching features and settings on this PC on and off remotely to test them, so the PC behaves the same from one day to the next.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.recent",
+    "category": "privacy",
+    "title": "Stop tracking recent files",
+    "description": "Stops Windows from recording every file and folder you open for the Recent list, Start recommendations and jump lists.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Recent files in File Explorer, Start and the right-click menus of taskbar icons stay empty while this is on."
+  },
+  {
+    "id": "privacy.ai",
+    "category": "privacy",
+    "title": "Turn off AI extras in Windows apps",
+    "description": "Turns off Click to Do, the image generator and generative fill in Paint, and the AI rewrite features in Notepad, which load cloud components and sign-in prompts into apps that used to open instantly.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.findmydevice",
+    "category": "privacy",
+    "title": "Turn off Find my device",
+    "description": "Stops Windows from regularly reporting where this PC is to your Microsoft account.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "You can no longer locate or lock this PC from account.microsoft.com if it is lost or stolen."
+  },
+  {
+    "id": "visuals.snapbar",
+    "category": "visuals",
+    "title": "Turn off snap layout pop-ups",
+    "description": "Removes the layout bar that drops down when you drag a window to the top of the screen, and the one on the maximize button. Dragging a windowed game no longer triggers it. Snapping with Win + arrow keys still works.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.hover",
+    "category": "visuals",
+    "title": "Instant tooltips and taskbar previews",
+    "description": "Cuts the time you have to hold the pointer still before tooltips and taskbar previews appear from 400 ms to 20 ms. Takes effect when you next sign in.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "visuals.autoplay",
+    "category": "visuals",
+    "title": "Turn off AutoPlay",
+    "description": "Stops Windows from popping up a window or opening an app when you plug in a USB drive, phone or controller, which pulls you out of a fullscreen game.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.msrt",
+    "category": "updates",
+    "title": "Skip the monthly malware removal scan",
+    "description": "Stops Windows Update from delivering the Malicious Software Removal Tool, which runs a full background scan every month on top of your antivirus.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "The tool is a second opinion that removes a short list of widespread malware. Your antivirus keeps running; only this extra monthly scan stops."
+  },
+  {
+    "id": "updates.driversearch",
+    "category": "updates",
+    "title": "Do not fetch drivers when you plug something in",
+    "description": "Stops Windows from searching Windows Update for a driver each time a new device is connected, so it uses the drivers you installed instead of downloading its own mid-session.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "A new device with no driver on this PC stays unrecognised until you install its driver yourself."
+  },
+  {
+    "id": "security.zone",
+    "category": "security",
+    "title": "Stop marking downloaded files",
+    "description": "Stops Windows from tagging files with where they were downloaded from. Removes the \"Open File - Security Warning\" box, the Unblock tick in Properties, and the blocks that tag puts on downloaded mods, scripts and tools.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "That tag is how Windows, SmartScreen and Office know a file came from the internet. Without it, a downloaded program runs with no warning at all, downloaded Office files open with macros able to run, and scripts from the web are treated like ones you wrote. It is one of the main things standing between a bad download and your PC."
+  },
+  {
+    "id": "power.storport",
+    "category": "power",
+    "title": "Keep drives out of idle power saving",
+    "description": "Turns off idle power management on every drive Windows controls through its storage driver, so an NVMe or SATA SSD never has to wake up before it can load the next texture or level. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Drives use a little more power and run slightly warmer when the PC is idle. On a laptop this costs battery life."
+  },
+  {
+    "id": "net.ndu",
+    "category": "network",
+    "title": "Turn off network usage monitoring",
+    "description": "Disables the driver that counts how much data each app sends and receives. It sits in the path of every packet and is a known cause of slowly growing memory use on PCs that stay on for days. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Data usage per app in Settings and the network column for Store apps in Task Manager stay empty while this is on."
+  },
+  {
+    "id": "memory.crashdump",
+    "category": "memory",
+    "title": "Turn off crash dumps",
+    "description": "Stops Windows from writing the contents of memory to the drive when it blue-screens. The PC restarts faster after a crash and no multi-gigabyte dump files build up. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Without a dump file, nobody can work out what caused a blue screen. Leave this off if your PC has been crashing or freezing and you still want to find out why."
+  },
+  {
+    "id": "services.hello",
+    "category": "services",
+    "title": "Turn off the fingerprint and face sign-in service",
+    "description": "Disables the Windows Biometric Service. A desktop without a fingerprint reader or Windows Hello camera never uses it.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Fingerprint and face sign-in stop working while this is on. Make sure you know your PIN or password first."
+  },
+  {
+    "id": "services.iphelper",
+    "category": "services",
+    "title": "Turn off the IP Helper service",
+    "description": "Disables the service that builds IPv6 tunnels over IPv4 connections (6to4, ISATAP, Teredo) and keeps them alive in the background. A normal home connection does not use them.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Xbox party chat and multiplayer on PC can report a blocked or strict NAT without it, and some VPNs rely on it."
+  },
+  {
+    "id": "services.linktrack",
+    "category": "services",
+    "title": "Turn off shortcut link tracking",
+    "description": "Disables Distributed Link Tracking, which watches every file you move so that shortcuts on other computers in a company network can follow it. It runs all the time and a home PC gains nothing from it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "services.scan",
+    "category": "services",
+    "title": "Turn off scanner and camera import services",
+    "description": "Disables Windows Image Acquisition and its helper, used only to pull pictures from scanners and older cameras.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Scanning from a flatbed scanner or all-in-one printer stops working while this is on. Webcams are not affected."
+  },
+  {
+    "id": "services.geo",
+    "category": "services",
+    "title": "Turn off the location service",
+    "description": "Disables the Geolocation service itself, so nothing on the PC can work out or track where it is, whatever each app is set to.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Automatic time zone, Find my device, weather for your area and maps that follow your position stop working."
+  },
+  {
+    "id": "visuals.foldertype",
+    "category": "visuals",
+    "title": "Open large folders faster",
+    "description": "Stops File Explorer from reading through a folder to guess whether it holds pictures, music or videos before showing it. Game, mod and download folders with thousands of files open straight away. Takes effect for folders you have not opened before.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.gallery",
+    "category": "visuals",
+    "title": "Hide Gallery in File Explorer",
+    "description": "Removes the Gallery entry from the left side of File Explorer, which indexes your pictures in the background to fill itself.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.autoend",
+    "category": "visuals",
+    "title": "Close frozen apps at shutdown",
+    "description": "Lets Windows close apps that do not respond when you shut down or restart, instead of stopping on a \"This app is preventing shutdown\" screen until you click.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "An app with unsaved work is closed without asking when you shut down."
+  },
+  {
+    "id": "input.accesskeys",
+    "category": "input",
+    "title": "Stop Mouse Keys and High Contrast shortcuts",
+    "description": "Turns off the keyboard shortcuts that switch on Mouse Keys (Left Alt + Left Shift + Num Lock) and High Contrast (Left Alt + Left Shift + Print Screen), which pop up over a game when you hit them by accident.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.touchpad",
+    "category": "input",
+    "title": "Remove the touchpad delay while typing",
+    "description": "Laptop touchpads ignore movement for a moment after every key press, so you cannot aim with the touchpad while holding movement keys. This removes that delay.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Your palm can move the pointer while you type, because the touchpad no longer ignores touches during typing."
+  },
+  {
+    "id": "input.btvolume",
+    "category": "input",
+    "title": "Fix Bluetooth headset volume",
+    "description": "Turns off Bluetooth absolute volume, which ties the Windows volume slider to the headset’s own. Fixes headsets that are far too quiet, jump to full volume, or change volume in big steps. Needs a restart.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "privacy.shared",
+    "category": "privacy",
+    "title": "Turn off shared experiences",
+    "description": "Stops Windows from announcing this PC to your other devices and listening for them, the feature behind Nearby sharing and \"continue on your other device\".",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Nearby sharing and Phone Link stop working while this is on."
+  },
+  {
+    "id": "privacy.handwriting",
+    "category": "privacy",
+    "title": "Stop handwriting data sharing",
+    "description": "Stops Windows from sending handwriting samples and recognition errors to Microsoft.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.maps",
+    "category": "privacy",
+    "title": "Stop offline map downloads",
+    "description": "Stops Windows from downloading and updating offline maps in the background, whether or not you ever open the Maps app.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.speechmodels",
+    "category": "privacy",
+    "title": "Stop speech model downloads",
+    "description": "Stops Windows from downloading and updating speech recognition models in the background for voice typing you may never use.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.activation",
+    "category": "privacy",
+    "title": "Stop sending activation details",
+    "description": "Stops Windows from regularly sending the state of its licence and hardware to Microsoft after it has been activated. Windows stays activated.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.edgenag",
+    "category": "apps",
+    "title": "Stop Edge promoting itself",
+    "description": "Skips Edge’s first-run screens, stops it asking to be your default browser, hides Microsoft Rewards and removes the news feed from its new tab page.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Edge shows \"Managed by your organization\" in its menu while this is on."
+  },
+  {
+    "id": "privacy.firefox",
+    "category": "apps",
+    "title": "Turn off Firefox telemetry",
+    "description": "Stops Firefox from sending usage data to Mozilla and from running studies that change settings remotely.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Firefox shows \"Your browser is being managed by your organization\" in its settings while this is on."
+  },
+  {
+    "id": "privacy.office",
+    "category": "apps",
+    "title": "Turn off Microsoft Office telemetry",
+    "description": "Stops Word, Excel and the other Office apps from logging how you use them and uploading it in the background.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.devtools",
+    "category": "privacy",
+    "title": "Turn off .NET and PowerShell telemetry",
+    "description": "Sets the switches that stop the .NET tools and PowerShell from sending usage data each time they run. Many launchers, mod managers and game tools are built on them. Takes effect for programs started after you next sign in.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "updates.pause",
+    "category": "updates",
+    "title": "Pause Windows updates for 5 weeks",
+    "description": "Pauses all Windows updates for 35 days, the longest Windows allows, so nothing downloads or asks to restart during a tournament, a trip or a busy month. Updates resume on their own afterwards; turn this on again to pause for another 5 weeks.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Security fixes do not install while updates are paused. Do not keep re-pausing for months on end."
+  },
+  {
+    "id": "security.shadowstack",
+    "category": "security",
+    "title": "Turn off kernel stack protection",
+    "description": "Turns off Kernel-mode Hardware-enforced Stack Protection. Some older anti-cheat, RGB and hardware-monitor drivers do not load with it on, and games that depend on them refuse to start. Needs a restart.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "This protection uses the processor to stop malicious code from hijacking Windows’ own drivers, a technique used by the most serious malware. With it off, a bad driver or an exploit in a good one can take over the kernel. Turn it on only when a specific game or tool tells you it is the cause, and update that driver instead if you can."
+  },
+  {
+    "id": "debloat.tasks",
+    "category": "debloat",
+    "title": "Stop more background housekeeping tasks",
+    "description": "Disables scheduled tasks that wake up on their own to measure the PC: power efficiency analysis, disk footprint diagnostics, feature-experiment reporting, device information upload, the startup app scan, network information gathering and the Xbox save-game sync task.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Xbox Play Anywhere saves sync when you open the game or the Xbox app instead of in the background."
+  },
+  {
+    "id": "power.pcores",
+    "category": "power",
+    "title": "Send game threads to the fastest cores",
+    "description": "On processors that mix fast and efficient cores, tells Windows on your current plan to put running threads on the fast cores first and only spill over to the efficient ones when those are full.",
+    "impact": 2,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.maintwake",
+    "category": "power",
+    "title": "Do not wake the PC for maintenance",
+    "description": "Stops Windows from waking a sleeping PC in the middle of the night to run its automatic maintenance. Maintenance still runs while the PC is on and idle.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.smb",
+    "category": "network",
+    "title": "Faster file sharing with a NAS or another PC",
+    "description": "Removes the throttle Windows puts on file sharing over slower links and keeps large packets on. Helps when you load games, mods or recordings from a NAS or a second PC.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "services.wer",
+    "category": "services",
+    "title": "Turn off the error reporting service",
+    "description": "Disables the service that collects a report and memory snapshot each time a program crashes, which can hold the disk busy for a while after a game crash.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Crash reports are no longer saved, so a crashing game or app is harder to diagnose, for you and for its developer."
+  },
+  {
+    "id": "privacy.appdiag",
+    "category": "privacy",
+    "title": "Stop apps reading other apps’ diagnostics",
+    "description": "Stops Store apps from reading diagnostic information about the other apps you run, such as their names and how much they use.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.msgsync",
+    "category": "privacy",
+    "title": "Stop text message sync",
+    "description": "Stops Windows from copying text messages from a linked phone to Microsoft’s servers and back to this PC.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Text messages from your phone no longer appear in Phone Link on this PC."
+  },
+  {
+    "id": "privacy.onlinetips",
+    "category": "privacy",
+    "title": "Stop Settings fetching online tips",
+    "description": "Stops the Settings app from contacting Microsoft for tips, videos and suggestions each time you open a page.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.thirdparty",
+    "category": "privacy",
+    "title": "No third-party suggestions in Windows",
+    "description": "Stops Windows from showing suggestions and promotions from other companies in Start, on the lock screen and in notifications.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.lockblur",
+    "category": "visuals",
+    "title": "Sign-in screen without the blur",
+    "description": "Shows the sign-in screen without the blurred background effect, so it appears a little sooner on wake and uses no graphics memory for the effect.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.pin",
+    "category": "updates",
+    "title": "Stay on this version of Windows",
+    "description": "Tells Windows Update to keep this PC on the Windows version it runs now, so a big feature upgrade never installs itself and changes drivers or settings mid-season. Monthly security updates keep coming.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "When Microsoft stops supporting this version, usually after about two years, security updates end until you turn this off and upgrade."
+  },
+  {
+    "id": "power.display",
+    "category": "power",
+    "title": "Never turn the screen off",
+    "description": "Keeps the screen on while the PC is plugged in, on your current power plan, so it does not go dark during a long cutscene, a download or while you watch a stream with a controller.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.standbynet",
+    "category": "power",
+    "title": "No network activity while asleep",
+    "description": "On PCs that use modern standby, stops Windows staying connected while asleep to sync mail and fetch updates. The PC stays cooler in a bag and loses less battery overnight.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.energy",
+    "category": "power",
+    "title": "Stop energy use estimation",
+    "description": "Stops Windows measuring how much power each app uses for the battery report and Task Manager’s power column. A small amount of background bookkeeping that a desktop never needs.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "power.s3",
+    "category": "power",
+    "title": "Use classic sleep instead of modern standby",
+    "description": "Tells Windows to use the older, deeper sleep state instead of modern standby, which keeps parts of the PC awake and is known for draining batteries and heating laptops in bags.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Only works when the PC’s firmware still offers classic sleep. On PCs that do not, Sleep can disappear from the power menu until you turn this off and restart."
+  },
+  {
+    "id": "power.wakedevices",
+    "category": "devices",
+    "title": "Stop devices waking the PC",
+    "description": "Stops the mouse, keyboard, network adapter and other devices from waking a sleeping PC, which is the usual cause of a PC that turns itself on in the night.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "A sleeping PC no longer wakes when you move the mouse or press a key. Press the power button instead."
+  },
+  {
+    "id": "latency.lazymode",
+    "category": "latency",
+    "title": "Keep the multimedia scheduler alert",
+    "description": "Stops the service that prioritizes game and audio threads from dropping into its slower idle mode between bursts of work. A long-standing tweak in the competitive scene; the effect is small and not everyone can measure one.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "latency.timers",
+    "category": "latency",
+    "title": "Spread timers across all cores",
+    "description": "Lets each processor core handle its own timers instead of funnelling them through one core, which can smooth frame pacing on processors with many cores.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "This is an undocumented kernel setting. If games stutter more after a restart, turn it off."
+  },
+  {
+    "id": "latency.csrss",
+    "category": "latency",
+    "title": "Raise the priority of the input process",
+    "description": "Runs the Windows process that delivers mouse and keyboard input to games at high processor and disk priority, so a busy system does not delay it.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Changes how Windows schedules one of its own core processes. It is widely used, but turn it off if the PC feels less stable."
+  },
+  {
+    "id": "graphics.gpuenergy",
+    "category": "graphics",
+    "title": "Turn off the GPU energy driver",
+    "description": "Stops the driver that samples how much power the graphics card draws for each app. It runs all the time and only feeds the power columns in Task Manager.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Task Manager no longer shows GPU power use per app."
+  },
+  {
+    "id": "input.numlock",
+    "category": "input",
+    "title": "Num Lock on at startup",
+    "description": "Turns Num Lock on when Windows starts, at the sign-in screen and after you sign in, so the number pad types numbers straight away.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.edgeswipe",
+    "category": "input",
+    "title": "Turn off screen edge swipes",
+    "description": "On touchscreens, stops a swipe from the edge of the screen opening widgets or notifications over a game.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.officekey",
+    "category": "input",
+    "title": "Stop the Office shortcut",
+    "description": "Stops Ctrl+Alt+Shift+Win, a combination that is easy to hit in a game, from opening the Microsoft 365 app or its website.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "input.f1help",
+    "category": "input",
+    "title": "Stop F1 opening Windows help",
+    "description": "Stops the F1 key opening a browser window with Windows help when a game or the desktop does not handle the key itself.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "net.ttl",
+    "category": "network",
+    "title": "Standard packet lifetime",
+    "description": "Sets how many network hops a packet may cross to 64, the value most of the internet uses, instead of the Windows default of 128.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "net.hostprio",
+    "category": "network",
+    "title": "Faster name lookups",
+    "description": "Raises the priority Windows gives to looking up server names, so the local cache, the hosts file and DNS are asked ahead of slower legacy methods.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "net.netbios",
+    "category": "network",
+    "title": "Turn off NetBIOS",
+    "description": "Turns off an old way of finding other computers by name on every network adapter. It adds broadcast chatter and a lookup delay, and modern networks do not need it.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Very old PCs, network drives and printers that can only be found by NetBIOS name stop showing up."
+  },
+  {
+    "id": "net.mdns",
+    "category": "network",
+    "title": "Turn off local device discovery broadcasts",
+    "description": "Stops Windows sending and answering mDNS broadcasts, the chatter devices use to find each other on your home network.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Casting to a TV, some wireless printers and other devices found automatically on your network can stop showing up."
+  },
+  {
+    "id": "net.doh",
+    "category": "network",
+    "title": "Encrypt DNS lookups",
+    "description": "Tells Windows to encrypt the lookups that turn server names into addresses whenever your DNS provider supports it, such as Cloudflare or Google. Your internet provider can no longer read or tamper with them.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "net.maxconn",
+    "category": "network",
+    "title": "More downloads at once per server",
+    "description": "Raises the number of connections Windows allows to one server from 2–6 to 10. Launchers and updaters built on the Windows web components can fetch more files in parallel.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "memory.explorerpreload",
+    "category": "memory",
+    "title": "Stop File Explorer preloading",
+    "description": "Stops newer versions of Windows keeping File Explorer loaded in memory from startup just so its first window opens a little sooner.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "memory.appsarchive",
+    "category": "memory",
+    "title": "Stop Windows archiving unused apps",
+    "description": "Stops Windows removing most of a Store app or game you have not opened for a while to save space, which forces a download the next time you start it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "memory.sysrestore",
+    "category": "memory",
+    "title": "Turn off System Restore",
+    "description": "Stops Windows creating restore points, which take disk space and cause a burst of disk activity when drivers and updates install.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "You can no longer roll Windows back to an earlier restore point if a driver or update goes wrong. Tachyon can still undo its own changes."
+  },
+  {
+    "id": "memory.autoencrypt",
+    "category": "memory",
+    "title": "Stop Windows encrypting drives on its own",
+    "description": "Stops Windows switching on device encryption by itself when you sign in with a Microsoft account. Encryption can slow an SSD noticeably. Drives that are already encrypted stay as they are.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Without encryption, someone who takes the drive out of a lost or stolen PC can read your files. Think twice on a laptop."
+  },
+  {
+    "id": "memory.swapfile",
+    "category": "memory",
+    "title": "Turn off the app swap file",
+    "description": "Removes the second, smaller paging file Windows keeps only for suspended Store apps. Frees a little disk space and stops that file being written to.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Store apps that are suspended in the background stay in memory instead of being written to disk, so they use a little more RAM."
+  },
+  {
+    "id": "services.upnp",
+    "category": "services",
+    "title": "Turn off UPnP device discovery",
+    "description": "Disables the two services that look for UPnP devices such as media servers and smart TVs on your network.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Windows features that open router ports through UPnP, including Xbox party chat and some game hosting, can stop working. Network devices may disappear from File Explorer."
+  },
+  {
+    "id": "services.discovery",
+    "category": "services",
+    "title": "Turn off network discovery services",
+    "description": "Disables the services that announce this PC to other computers and look for shared PCs, printers and connected devices on your network.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Other PCs no longer see this one under Network, and this PC no longer finds theirs. Typing an address still works."
+  },
+  {
+    "id": "services.webclient",
+    "category": "services",
+    "title": "Turn off web folder and NetBIOS helper services",
+    "description": "Disables the service that lets Windows open web addresses as if they were folders, and the helper for NetBIOS name lookups. Neither is used by games.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "WebDAV drives, such as some cloud storage and SharePoint mapped as a drive letter, stop working."
+  },
+  {
+    "id": "services.aifabric",
+    "category": "services",
+    "title": "Stop the Windows AI service starting with the PC",
+    "description": "Changes the Windows AI Fabric service from starting with Windows to starting only when something asks for it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.brave",
+    "category": "apps",
+    "title": "Quiet Brave",
+    "description": "Turns off the extras Brave adds to the browser: Rewards, Wallet, VPN prompts, Leo AI, Talk and News.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.chromeai",
+    "category": "apps",
+    "title": "Turn off AI features in Chrome",
+    "description": "Turns off Gemini, Help me write, AI history search, tab compare and AI themes in Chrome, and stops Chrome downloading its on-device AI model, which takes several gigabytes of disk.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false,
+    "warning": "Chrome shows “Managed by your organization” in its menu, because this uses Chrome’s policy settings."
+  },
+  {
+    "id": "privacy.edgeai",
+    "category": "apps",
+    "title": "Turn off AI features in Edge",
+    "description": "Stops Copilot in Edge reading the page you are on, and turns off AI history search, the inline writing helper, AI themes and Edge’s on-device AI model download.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.lockcamera",
+    "category": "privacy",
+    "title": "No camera on the lock screen",
+    "description": "Stops the camera being opened from the lock screen before anyone has signed in.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.appaccess",
+    "category": "privacy",
+    "title": "Stop Store apps reading contacts, calendar and messages",
+    "description": "Blocks Store apps from reading your account details, contacts, calendar, call history, email, text messages and tasks. Programs you install from the web, including games and launchers, are not affected.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Store apps that need this information, such as Outlook, Calendar, People and Phone Link, stop working properly."
+  },
+  {
+    "id": "privacy.ink",
+    "category": "privacy",
+    "title": "Turn off Windows Ink Workspace",
+    "description": "Turns off the pen workspace and its suggested apps. Only useful on PCs with a pen, where it also runs in the background.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.mediadrm",
+    "category": "privacy",
+    "title": "Stop media licence checks online",
+    "description": "Stops Windows Media contacting Microsoft to fetch licences for protected music and video files, which identifies your PC each time.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Old protected Windows Media files that need a new licence will not play."
+  },
+  {
+    "id": "privacy.resume",
+    "category": "privacy",
+    "title": "Turn off resume from your phone",
+    "description": "Stops Windows offering to continue on this PC what you were doing on your phone, which keeps a connection to your Microsoft account running.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.promos",
+    "category": "privacy",
+    "title": "Stop backup reminders and promoted apps",
+    "description": "Stops the reminders to back up to OneDrive, the promoted apps in the Share window, the Get Started app after updates and the suggested websites in Start.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.spotlight",
+    "category": "privacy",
+    "title": "No Windows Spotlight on the desktop",
+    "description": "Stops Windows downloading a new desktop picture from Microsoft each day and removes the “Learn about this picture” icon from the desktop.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.alttab",
+    "category": "visuals",
+    "title": "Alt+Tab shows windows only",
+    "description": "Stops Alt+Tab listing every browser tab as if it were a window, so switching out of a game and back takes fewer presses.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.lastactive",
+    "category": "visuals",
+    "title": "Taskbar click opens the last window",
+    "description": "When an app has several windows, clicking its taskbar button goes straight to the one you used last instead of showing a row of previews to pick from.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.combine",
+    "category": "visuals",
+    "title": "Never combine taskbar buttons",
+    "description": "Gives every window its own labelled button on the taskbar, on every screen, instead of stacking them behind one icon.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.taskbarleft",
+    "category": "visuals",
+    "title": "Start button on the left",
+    "description": "Moves Start and the taskbar icons to the left corner, where a throw of the mouse always finds them.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.darkmode",
+    "category": "visuals",
+    "title": "Dark mode",
+    "description": "Switches Windows and apps to their dark colours. Easier on the eyes at night and it uses less power on OLED screens.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.hidden",
+    "category": "visuals",
+    "title": "Show hidden files",
+    "description": "Shows hidden files and folders in File Explorer, such as AppData, where most games keep their saves and settings.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.settingshome",
+    "category": "visuals",
+    "title": "Hide the Settings home page",
+    "description": "Removes the Home page from Settings, which mostly shows Microsoft account and subscription offers, so Settings opens on System.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.verbose",
+    "category": "visuals",
+    "title": "Show what Windows is doing at startup and shutdown",
+    "description": "Replaces the plain “Please wait” with the step Windows is on while it starts, shuts down or signs you in, so a slow start shows what is holding it up.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.bsod",
+    "category": "visuals",
+    "title": "Show technical details on crash screens",
+    "description": "Makes a blue or black crash screen show the error parameters instead of a sad face, which helps to work out whether a driver, memory or a game’s anti-cheat caused it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.wallpaper",
+    "category": "visuals",
+    "title": "Full-quality desktop wallpaper",
+    "description": "Stops Windows compressing a JPEG wallpaper when you set it, which leaves visible blockiness on large and high-resolution screens.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.shortcutsuffix",
+    "category": "visuals",
+    "title": "No “- Shortcut” on new shortcuts",
+    "description": "Stops Windows adding “- Shortcut” to the name of every shortcut you create.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.compact",
+    "category": "visuals",
+    "title": "Compact File Explorer rows",
+    "description": "Removes the extra padding between files in File Explorer so more of a folder fits on screen.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.networknav",
+    "category": "visuals",
+    "title": "Hide Network in File Explorer",
+    "description": "Removes Network from the side pane of File Explorer, which also stops Explorer pausing to look for other computers when you scroll past it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.nosnap",
+    "category": "visuals",
+    "title": "Turn off window snapping",
+    "description": "Stops windows resizing themselves when dragged to a screen edge, which gets in the way when you move a windowed game between monitors.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.scrollbars",
+    "category": "visuals",
+    "title": "Always show scrollbars",
+    "description": "Keeps scrollbars at full width in Settings and Store apps instead of shrinking them to a thin line until the mouse is over them.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.thumbsdb",
+    "category": "visuals",
+    "title": "No thumbnail files on network folders",
+    "description": "Stops File Explorer writing hidden Thumbs.db files into folders on a NAS or another PC, which slows browsing them and stops folders being deleted.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.thumbkeep",
+    "category": "visuals",
+    "title": "Keep the thumbnail cache",
+    "description": "Stops Windows’ automatic cleanup throwing away the thumbnail cache, so folders full of screenshots and clips do not have to rebuild every preview.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.ctxshare",
+    "category": "visuals",
+    "title": "Right-click menu without sharing entries",
+    "description": "Removes “Give access to”, “Share”, “Cast to Device” and “Include in library” from the right-click menu. Takes effect after you sign out or restart File Explorer.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.ctxlegacy",
+    "category": "visuals",
+    "title": "Right-click menu without old extras",
+    "description": "Removes “Restore previous versions” and “Troubleshoot compatibility” from the right-click menu. Takes effect after you sign out or restart File Explorer.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.asap",
+    "category": "updates",
+    "title": "Do not get updates before everyone else",
+    "description": "Turns off “Get the latest updates as soon as they’re available”, which puts your PC first in line for new features that are still being rolled out.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.activehours",
+    "category": "updates",
+    "title": "No update restarts from 9 in the morning to 3 at night",
+    "description": "Sets the hours in which Windows may not restart for an update to the longest range it allows, 9:00 to 3:00, so a restart cannot land in an evening session.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "latency.defenderscan",
+    "category": "latency",
+    "title": "Limit how much CPU antivirus scans use",
+    "description": "Halves the share of the processor a scheduled Microsoft Defender scan may use, to 25%, and runs those scans at low priority so one that starts mid-game is harder to notice.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Scheduled scans take longer to finish. Real-time protection is not changed. Has no effect while another antivirus is in charge."
+  },
+  {
+    "id": "debloat.chat",
+    "category": "debloat",
+    "title": "Remove the Chat icon",
+    "description": "Removes the Teams Chat icon from the taskbar and stops Windows putting it back.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "debloat.newoutlook",
+    "category": "debloat",
+    "title": "Stop the switch to the new Outlook",
+    "description": "Stops classic Outlook moving you to the new Outlook app on its own and hides the “Try the new Outlook” switch.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "debloat.storeopen",
+    "category": "debloat",
+    "title": "No “Look for an app in the Store”",
+    "description": "Removes the Store suggestion from the window that asks which app should open a file.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "debloat.coinstallers",
+    "category": "debloat",
+    "title": "Stop devices installing their own apps",
+    "description": "Stops a mouse, keyboard or headset from making Windows download and install the maker’s software, such as Razer Synapse or Armoury Crate, the moment you plug it in.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "You have to download a device’s software yourself if you want its lighting or button settings."
+  },
+  {
+    "id": "debloat.pca",
+    "category": "debloat",
+    "title": "Turn off the Program Compatibility Assistant",
+    "description": "Stops Windows watching every program you start for known compatibility problems and popping up afterwards to ask whether it ran correctly.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Windows no longer suggests compatibility settings for old games that fail to start."
+  },
+  {
+    "id": "debloat.autologgers",
+    "category": "debloat",
+    "title": "Stop background trace recordings",
+    "description": "Stops several diagnostic recordings Windows starts at every boot and keeps writing to disk: quality metrics, boot tracing, first-run setup, mobile network and network tracing.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Microsoft support tools have less to go on if you ask them to diagnose a problem with startup or networking."
+  },
+  {
+    "id": "devices.gpuprio",
+    "category": "devices",
+    "title": "High interrupt priority for the graphics card",
+    "description": "Asks Windows to handle signals from the graphics card ahead of other devices. A popular tweak among competitive players; on most PCs the difference is too small to measure. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "devices.usbprio",
+    "category": "devices",
+    "title": "High interrupt priority for USB controllers",
+    "description": "Asks Windows to handle signals from the USB controllers, which carry your mouse, keyboard, controller and headset, ahead of other devices. Helps some PCs with uneven input and does nothing on others. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "devices.netprio",
+    "category": "devices",
+    "title": "High interrupt priority for the network adapter",
+    "description": "Asks Windows to handle signals from the network adapter ahead of other devices, so packets wait less when the PC is busy. The effect on ping is small at best. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "devices.msi",
+    "category": "devices",
+    "title": "Message-signaled interrupts for USB and network",
+    "description": "Makes sure the USB controllers and network adapter use MSI instead of shared line-based interrupts, which cuts interrupt latency. Only touches devices whose driver says it supports MSI; most modern ones already use it. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "devices.usbidle",
+    "category": "devices",
+    "title": "Stop USB devices dozing",
+    "description": "Turns off the per-device power saving that lets a mouse, keyboard, controller or headset doze between inputs, which can add a delay to the first movement after a pause. Applies to the devices plugged in now; unplug and replug them, or restart, for it to take effect.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "devices.audioidle",
+    "category": "devices",
+    "title": "Keep sound devices awake",
+    "description": "Stops sound devices powering down after a few seconds of silence. That power-down is what causes a pop, or a clipped first moment of sound, when audio starts again. Needs a restart.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "apps.steam",
+    "category": "apps",
+    "title": "Keep Steam out of the way",
+    "description": "Stops Steam opening when you sign in, and on PCs with two graphics chips moves its built-in browser (the store, friends list and overlay pages) to the power-saving one, so it stops taking video memory from the game. Steam still opens when you start it or one of its games.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "apps.discord",
+    "category": "apps",
+    "title": "Stop Discord opening at sign-in",
+    "description": "Turns off Discord’s entry in the Windows startup list, so it and its updater no longer load every time you sign in. Discord starts, and updates, when you open it. This is the same switch as the Startup tab in Task Manager.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "apps.spotify",
+    "category": "apps",
+    "title": "Keep Spotify out of the way",
+    "description": "Stops Spotify opening when you sign in, and on PCs with two graphics chips draws its window on the power-saving one, leaving the fast card to the game. Applies to Spotify installed from spotify.com, not the Microsoft Store version.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "apps.obs",
+    "category": "apps",
+    "title": "Give OBS Studio room to record",
+    "description": "Runs OBS on the high-performance graphics card, the one your game draws on, so capturing a frame does not mean copying it between two cards. Also starts OBS above normal priority, so the recording or stream keeps up when the game fills the processor.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "apps.streamlabs",
+    "category": "apps",
+    "title": "Give Streamlabs room to record",
+    "description": "Runs Streamlabs Desktop on the high-performance graphics card, the one your game draws on, and starts it above normal priority, so the stream keeps up when the game fills the processor.",
+    "impact": 2,
+    "risk": "moderate",
+    "reboot": false
+  },
+  {
+    "id": "apps.adobe",
+    "category": "apps",
+    "title": "Stop Adobe background services",
+    "description": "Turns off the Adobe update services and sets the Adobe licence-check services to start only when an Adobe app asks for them. Between them they run all day on a PC that has Acrobat or Creative Cloud installed, whether or not you open either.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Acrobat and Creative Cloud stop updating themselves while this is on. Update them from inside the app, or turn this off first."
+  },
+  {
+    "id": "graphics.amdpower",
+    "category": "graphics",
+    "title": "Keep Radeon video blocks powered",
+    "description": "Stops the Radeon driver switching off the parts of the card that encode and decode video, and slowing their clocks, between uses. Recording, streaming and video in the background then start without the short wake-up. Only changes settings your driver already has. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "graphics.amdaspm",
+    "category": "graphics",
+    "title": "Turn off Radeon link power saving",
+    "description": "Stops the Radeon driver putting the card’s connection to the motherboard into its low-power states when the card is quiet. Waking that link takes a moment, which a few PCs show as a hitch. Uses a little more power at idle. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "graphics.amdevents",
+    "category": "graphics",
+    "title": "Turn off the AMD External Events service",
+    "description": "Stops the Radeon helper service (atiesrxx.exe and atieclxx.exe) from starting with Windows. On some driver versions people have measured it writing to the system drive all day, hundreds of gigabytes in the worst reports, which wears an SSD for nothing. Most PCs do not have the fault, so check Task Manager first: Details tab, add the \"I/O write bytes\" column and see whether atieclxx.exe keeps climbing. Takes effect after a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "This service is what switches FreeSync on. With it off, FreeSync and variable refresh rate usually stop working, and Radeon hotkeys for display settings can stop too. If you use FreeSync, leave this alone unless you have seen the disk writes yourself."
+  },
+  {
+    "id": "graphics.amdtasks",
+    "category": "graphics",
+    "title": "Stop Radeon Software background tasks",
+    "description": "Disables the scheduled tasks AMD adds for its recording helper, its installer launcher and the AMD Link updater. They start at sign-in or on a timer whether or not you use those features. Radeon Software itself still starts and keeps your settings.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Instant Replay and recording from Radeon Software may not start on their own while this is on. Turn it off if you record with Radeon Software."
+  },
+  {
+    "id": "graphics.nvpstate",
+    "category": "graphics",
+    "title": "Keep the NVIDIA card in its full power state",
+    "description": "Stops the NVIDIA driver dropping the card into lower power states between bursts of work, so it never has to climb back up when a frame arrives. Needs a restart.",
+    "impact": 1,
+    "risk": "advanced",
+    "reboot": true,
+    "warning": "The card stays at full power all the time, including on the desktop: it runs warmer, its fans may never stop, and it uses noticeably more electricity. On a laptop the battery drains much faster."
+  },
+  {
+    "id": "graphics.nvdpc",
+    "category": "graphics",
+    "title": "Spread NVIDIA driver work across cores",
+    "description": "Lets the NVIDIA driver queue its follow-up work on whichever core took the interrupt instead of sending all of it to one core. On processors with many cores this can smooth out frame times. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
+    "id": "graphics.nvhdcp",
+    "category": "graphics",
+    "title": "Turn off HDCP on NVIDIA cards",
+    "description": "Turns off the copy-protection handshake between an NVIDIA card and the monitor. It can cause black flickers and a short stutter when it re-checks the connection. Needs a restart.",
+    "impact": 1,
+    "risk": "advanced",
+    "reboot": true,
+    "warning": "Protected video stops playing or drops to low quality: Netflix, Disney+, Prime Video and other streaming apps, and Blu-ray players. Leave this off if you watch any of them on this PC."
+  },
+  {
+    "id": "power.throttle",
+    "category": "power",
+    "title": "Turn off processor throttle states",
+    "description": "Sets “Allow throttle states” to off on your current plan, so Windows never uses the old clock-throttling method to slow the processor. Modern processors rarely use it, so on most PCs this only rules it out.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "power.eventproc",
+    "category": "power",
+    "title": "Turn off the power event processor",
+    "description": "Stops the Windows power manager’s background event processing, which wakes the processor now and then to handle power notifications. Other tuning tools include this; any gain is too small to measure on most PCs. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true
+  },
+  {
     "id": "debloat.appraiser",
     "category": "debloat",
     "title": "Stop compatibility and telemetry scans",
@@ -1239,5 +2617,352 @@
     "impact": 1,
     "risk": "moderate",
     "reboot": false
+  },
+  {
+    "id": "features.dotnet35",
+    "category": "features",
+    "title": "Support for older games and tools (.NET 3.5)",
+    "description": "Adds .NET Framework 2.0 to 3.5, which many older games, launchers and mod tools ask for when they start. Windows downloads it, which can take a few minutes.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "features.directplay",
+    "category": "features",
+    "title": "Support for classic multiplayer games (DirectPlay)",
+    "description": "Adds DirectPlay, the networking part of old DirectX versions. Games from the late 1990s and early 2000s need it to start or to play online.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "features.mediaplayer",
+    "category": "features",
+    "title": "Classic Windows Media Player",
+    "description": "Adds the old Windows Media Player and its playback parts. Some older games use them for their intro videos and cutscenes, and show a black screen without them.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "features.hyperv",
+    "category": "features",
+    "title": "Hyper-V virtual machines",
+    "description": "Adds Microsoft’s own virtual machine system, to run other operating systems inside a window. Needs Windows Pro and a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "With Hyper-V on, Windows itself runs on top of the virtual machine layer. Games lose a few percent, other virtual machine programs and some emulators run slower, and a few anti-cheat systems refuse to start."
+  },
+  {
+    "id": "features.wsl",
+    "category": "features",
+    "title": "Linux inside Windows (WSL)",
+    "description": "Adds the Windows Subsystem for Linux, which runs Linux programs and command lines next to your Windows ones. Needs a restart, then a Linux version from the Microsoft Store.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "It switches on the virtual machine layer in Windows, which costs games a few percent and which some emulators and anti-cheat systems do not like."
+  },
+  {
+    "id": "features.sandbox",
+    "category": "features",
+    "title": "Windows Sandbox",
+    "description": "Adds a throwaway copy of Windows that opens in a window, for trying a program you do not trust. Everything in it is gone when you close it. Needs Windows Pro and a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "It switches on the virtual machine layer in Windows, which costs games a few percent and which some emulators and anti-cheat systems do not like."
+  },
+  {
+    "id": "features.nfs",
+    "category": "features",
+    "title": "Network drives from Linux and NAS boxes (NFS)",
+    "description": "Adds the NFS client, so Windows can open folders shared by a Linux PC or a NAS that uses NFS, with the right to write to them. Needs Windows Pro.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "NFS has no password or encryption of its own: anyone on your home network can read what goes over it. Only use it on a network you trust."
+  },
+  {
+    "id": "features.regbackup",
+    "category": "features",
+    "title": "Daily copy of the registry",
+    "description": "Windows stopped keeping its own copy of the registry in 2018. This switches it back on and makes a fresh copy every night at half past twelve, or the next time the PC is on, so a damaged registry can be put back from the recovery screen.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "features.f8",
+    "category": "features",
+    "title": "F8 opens the recovery menu",
+    "description": "Brings back the old start menu for repairs: press F8 while the PC starts to reach Safe Mode, without Windows having to start first. Handy when a driver or an overclock keeps it from booting.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Changes the boot configuration. If BitLocker is on, Tachyon refuses until you suspend it, otherwise Windows would ask for your recovery key."
+  },
+  {
+    "id": "features.ssh",
+    "category": "features",
+    "title": "Sign in to this PC from another one (SSH server)",
+    "description": "Adds the OpenSSH server and starts it with Windows, so you can open a command line on this PC from another device. On its own it only answers on networks marked private.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "Anyone who can reach this PC over the network and knows or guesses your Windows password gets a full command line on it, with administrator rights if your account has them. Programs on the internet try passwords on open SSH ports all day long. Only turn this on if you will use it, have a strong password, and never forward port 22 on your router."
+  },
+  {
+    "id": "updates.ask",
+    "category": "updates",
+    "title": "Ask before installing updates",
+    "description": "Windows still finds and downloads updates, then waits for you to start the installation instead of picking its own moment. It also no longer wakes the PC to install them.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "updates.driverwizard",
+    "category": "updates",
+    "title": "Never look online for device drivers",
+    "description": "Closes the other ways Windows goes to Windows Update for a driver: when it finds a new device, and when you update a driver by hand in Device Manager. It uses the drivers you installed.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "A new device with no driver on this PC stays unrecognised until you download its driver from the maker’s website."
+  },
+  {
+    "id": "updates.off",
+    "category": "updates",
+    "title": "Switch Windows Update off completely",
+    "description": "Disables the update services and the scheduled tasks behind them, so nothing is searched for, downloaded or installed, not even by hand. \"Turn off automatic Windows updates\" is the milder choice that keeps the button in Settings working.",
+    "impact": 2,
+    "risk": "dangerous",
+    "reboot": true,
+    "warning": "This PC gets no security fixes at all while this is on, and known holes in Windows are how most malware gets in. The Microsoft Store and the Xbox app use the same services, so they can no longer download or update games and apps, and Microsoft Defender may stop getting new virus definitions. Windows can also switch parts of this back on by itself. Turn it off again regularly to catch up."
+  },
+  {
+    "id": "privacy.storesearch",
+    "category": "privacy",
+    "title": "No Store apps in Start search",
+    "description": "Stops Start search from suggesting apps you do not have, by keeping it away from the list the Microsoft Store leaves for it. Apps you installed still show up.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "The Store can no longer save new files at the top of its own data folder. If the Store misbehaves, turn this off again."
+  },
+  {
+    "id": "privacy.typingdata",
+    "category": "privacy",
+    "title": "Stop typing and leftover diagnostic uploads",
+    "description": "Turns off \"Improve inking and typing\", which sends samples of what you type to Microsoft, and sets the second place where Windows keeps its diagnostic data level to the minimum.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.aipage",
+    "category": "privacy",
+    "title": "Hide the AI components page in Settings",
+    "description": "Removes the page in Settings that lists the AI models Windows downloads for itself. It only hides the page; \"Turn off AI extras in Windows apps\" and \"Stop the Windows AI service\" do the rest.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.recallremove",
+    "category": "privacy",
+    "title": "Remove Recall from Windows",
+    "description": "Takes the Recall feature out of Windows instead of only switching it off, so there is nothing left that could take snapshots of your screen. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Snapshots Recall already took are deleted. Putting it back later needs a download from Windows Update."
+  },
+  {
+    "id": "privacy.bravedata",
+    "category": "apps",
+    "title": "Stop Brave sending usage data",
+    "description": "Turns off Brave’s usage statistics, its daily \"I am in use\" signal, crash reports, the web addresses it can collect to improve searches, and the extra data sent with unsafe site warnings.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.bravetor",
+    "category": "apps",
+    "title": "Remove Tor windows from Brave",
+    "description": "Takes the \"New private window with Tor\" option out of Brave, along with the Tor program it downloads and runs in the background for it.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "privacy.edgeextras",
+    "category": "apps",
+    "title": "Strip more extras out of Edge",
+    "description": "Turns off Edge’s Collections, desktop search bar, feedback button, donation prompts, \"make Edge your default\" campaigns, ads for its test versions, extra downloads and suggested pages when a site is down. It also asks websites not to track you.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Edge shows \"Managed by your organization\" in its menu while this is on. Collections you saved are hidden until you turn it off again."
+  },
+  {
+    "id": "services.offline",
+    "category": "services",
+    "title": "Turn off Offline Files and internet sharing",
+    "description": "Disables the services that keep copies of company network folders and that share this PC’s internet connection, and lets the storage service start only when something needs it.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "The mobile hotspot, sharing your connection with a console over a cable, Windows Sandbox, and the network of Linux and Hyper-V machines stop working while this is on."
+  },
+  {
+    "id": "net.ipv4first",
+    "category": "network",
+    "title": "Try IPv4 before IPv6",
+    "description": "Keeps IPv6 working but makes Windows use IPv4 first when a server offers both. Helps when your provider’s IPv6 route is the slower one, without the side effects of turning IPv6 off. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "If your provider’s IPv6 route is the faster one, this makes connections slower. Compare your ping before and after."
+  },
+  {
+    "id": "net.ntp",
+    "category": "network",
+    "title": "Set the clock from pool.ntp.org",
+    "description": "Takes the time from the large public pool of time servers instead of Microsoft’s single one, which is often busy. A clock that is off breaks sign-ins, matchmaking and website certificates.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "graphics.mpofull",
+    "category": "graphics",
+    "title": "Turn off display overlays completely",
+    "description": "The stronger version of \"Turn off multiplane overlays\", for flicker, black flashes or stutter that stayed with that one on. The graphics driver then never uses an overlay for games or video. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Overlays are the fast path for borderless games and video. Without them those take slightly longer to reach the screen, so only use this against a problem you actually see."
+  },
+  {
+    "id": "visuals.effectsmore",
+    "category": "visuals",
+    "title": "Even fewer desktop effects",
+    "description": "Goes one step past \"Visual effects for performance\": windows move as an outline, the selection box is a plain line and desktop icons lose their shadow. Takes effect after you sign out.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": true
+  },
+  {
+    "id": "visuals.homenav",
+    "category": "visuals",
+    "title": "Hide Home in File Explorer",
+    "description": "Removes the Home entry with its recent and recommended files from the left side of File Explorer. Turn on \"Open File Explorer to This PC\" as well, so new windows have somewhere to open.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.notifcenter",
+    "category": "visuals",
+    "title": "Remove the notification center and calendar",
+    "description": "Clicking the clock no longer opens the panel with notifications and the calendar, and Windows stops collecting notifications for it. Takes effect after you sign out.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "You can no longer look back at a notification you missed, and the calendar behind the clock is gone too."
+  },
+  {
+    "id": "visuals.startrecommend",
+    "category": "visuals",
+    "title": "Remove \"Recommended\" from the Start menu",
+    "description": "Takes the whole Recommended section out of the Start menu, which leaves more room for your own apps. Takes effect after you sign out.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Windows only allows this on school PCs, so it is told that this is one. The rotating pictures on the lock screen (Windows Spotlight) stop as a side effect."
+  },
+  {
+    "id": "visuals.oldstart",
+    "category": "visuals",
+    "title": "Previous Start menu layout",
+    "description": "Goes back to the Start menu from before the redesign with the app list on the first page. Works on Windows versions 24H2 and 25H2, where Microsoft is still rolling the new one out. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "It overrides one of Windows’ own feature switches. A later update can ignore it, and then the new Start menu comes back."
+  },
+  {
+    "id": "visuals.battery",
+    "category": "visuals",
+    "title": "Battery percentage in the taskbar",
+    "description": "Shows the battery level as a number next to the battery icon, so you can see at a glance whether it lasts another match.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
+    "id": "visuals.utcclock",
+    "category": "visuals",
+    "title": "Right time when you also run Linux",
+    "description": "Tells Windows that the clock inside the PC runs on universal time, the way Linux sets it. Without this, a PC with both shows the wrong time in Windows after every switch. Needs a restart.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": true,
+    "warning": "Only for PCs that start both Windows and Linux. On a PC with just Windows the clock can be hours off after a restart until it syncs, and sign-ins and matchmaking fail that long."
+  },
+  {
+    "id": "debloat.razer",
+    "category": "debloat",
+    "title": "Block the Razer installer",
+    "description": "Plugging in a Razer mouse, keyboard or headset normally makes Windows start the Synapse installer. This leaves it nowhere to put its files, so it never opens. The device works fine without it.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "Installing or updating Razer Synapse yourself fails too while this is on. Synapse that is already installed keeps working; uninstall it in Settings if you do not want it."
+  },
+  {
+    "id": "debloat.logitech",
+    "category": "debloat",
+    "title": "Block the Logitech download assistant",
+    "description": "Windows Update brings the Logi Download Assistant along with Logitech drivers, and it opens at sign-in to offer more software. This keeps it from being installed again. Your devices keep working.",
+    "impact": 1,
+    "risk": "moderate",
+    "reboot": false,
+    "warning": "It only blocks the assistant. Logitech G HUB and Options are separate programs and can still be installed by hand."
+  },
+  {
+    "id": "security.samples",
+    "category": "security",
+    "title": "Stop Defender uploading files for analysis",
+    "description": "Microsoft Defender sends files it does not recognise to Microsoft to check them. This stops that, so none of your files leave the PC, mods and tools you built yourself included.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "Brand new malware is usually caught because Defender can send a suspicious file in and get an answer within seconds. Without that, Defender only recognises what it already has a definition for, so a fresh virus hidden in a cheat, crack or mod has a better chance of getting through. Real-time protection itself stays on."
+  },
+  {
+    "id": "security.rdpwarn",
+    "category": "security",
+    "title": "No warning for remote desktop files",
+    "description": "Windows shows a warning with everything a remote desktop file wants to share before it connects. This goes back to the short question from before, for people who open their own files every day.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "A remote desktop file from an email or a website can connect this PC to an attacker’s computer and hand over your drives, clipboard and sign-in. That trick has been used in large attacks, and this warning is what Microsoft added against it. Only turn it on if every remote desktop file you open is one you made yourself."
+  },
+  {
+    "id": "security.autologon",
+    "category": "security",
+    "title": "Allow signing in automatically",
+    "description": "Windows hides the option to start without asking for a password. This brings it back: open \"User accounts\" under Windows tools in Settings and clear the box that says users must enter a name and password.",
+    "impact": 1,
+    "risk": "dangerous",
+    "reboot": false,
+    "warning": "Once you set up automatic sign-in, anyone who presses the power button is inside your account, with your saved passwords, chats, game libraries and payment details. Windows also has to keep your password on the PC to do it. Never use it on a laptop or on a PC other people can get to."
   }
 ]

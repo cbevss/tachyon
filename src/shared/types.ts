@@ -14,6 +14,7 @@ export type CategoryId =
   | 'visuals'
   | 'updates'
   | 'debloat'
+  | 'features'
   | 'security'
 
 export interface CategoryInfo {
@@ -162,6 +163,10 @@ export interface BoostTaskMeta {
   description: string
   destructive?: boolean
   slow?: boolean
+  /** Shown before it runs, for a task that does more than tidy up. */
+  warning?: string
+  /** Only ever run by hand: not offered in a Boost-Up, where a schedule could start it. */
+  solo?: boolean
 }
 
 export type BoostSchedule = 'manual' | 'startup' | 'hourly' | 'every6h' | 'daily' | 'gameStart'
@@ -186,6 +191,34 @@ export interface BoostRun {
   groupId: string
   at: number
   results: BoostTaskResult[]
+}
+
+export interface BoostStep {
+  id: string
+  title: string
+  /** Expected time, in ms. */
+  expected: number
+  /** How far a run usually lands from that, as a share of it. */
+  spread: number
+  /** Earlier times on this PC, in ms. */
+  past: number[]
+  /** How long it took, once it is done. */
+  took?: number
+}
+
+/** A Boost-Up that is running, or has just ended. */
+export interface BoostProgress {
+  /** The routine's id, or task:<id> for a single task. */
+  key: string
+  title: string
+  since: number
+  steps: BoostStep[]
+  /** Which step is running, and since when. */
+  at: number
+  stepSince: number
+  /** Started by a schedule or a game, not by hand. */
+  background: boolean
+  ended?: { at: number; failed: number }
 }
 
 /* ---------------- Startup apps ---------------- */
@@ -264,6 +297,8 @@ export interface AppSettings {
   matchPing: boolean
   /** Server or region host pinged during games. */
   matchPingTarget: string
+  /** Send anonymous timings and results, so estimates and fixes get better for everyone. */
+  shareResults: boolean
 }
 
 export interface Profile {
@@ -351,12 +386,15 @@ export interface DnsProvider {
   id: string
   title: string
   servers: string[]
+  /** What it refuses to look up. Such a DNS is a choice, not simply a faster one. */
+  blocks?: string
 }
 
 export interface DnsResult {
   id: string
   title: string
   servers: string[]
+  blocks?: string
   /** Median lookup time in ms. */
   median?: number
   failed: number
@@ -426,7 +464,7 @@ export interface BloatResult {
   ok: boolean
   error?: string
   /** For reinstall: whether Windows still had the files, or the Store had to be opened. */
-  via?: 'local' | 'store'
+  via?: 'local' | 'store' | 'web'
 }
 
 export interface BloatTestPhase extends PingStats {

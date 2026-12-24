@@ -45,7 +45,11 @@ export const DNS_PROVIDERS: DnsProvider[] = [
   { id: 'cloudflare', title: 'Cloudflare', servers: ['1.1.1.1', '1.0.0.1', '2606:4700:4700::1111', '2606:4700:4700::1001'] },
   { id: 'google', title: 'Google', servers: ['8.8.8.8', '8.8.4.4', '2001:4860:4860::8888', '2001:4860:4860::8844'] },
   { id: 'quad9', title: 'Quad9', servers: ['9.9.9.9', '149.112.112.112', '2620:fe::fe', '2620:fe::9'] },
-  { id: 'opendns', title: 'OpenDNS', servers: ['208.67.222.222', '208.67.220.220', '2620:119:35::35', '2620:119:53::53'] }
+  { id: 'opendns', title: 'OpenDNS', servers: ['208.67.222.222', '208.67.220.220', '2620:119:35::35', '2620:119:53::53'] },
+  { id: 'cloudflare-malware', title: 'Cloudflare, malware filter', servers: ['1.1.1.2', '1.0.0.2', '2606:4700:4700::1112', '2606:4700:4700::1002'], blocks: 'malware and scam sites' },
+  { id: 'cloudflare-family', title: 'Cloudflare, family filter', servers: ['1.1.1.3', '1.0.0.3', '2606:4700:4700::1113', '2606:4700:4700::1003'], blocks: 'malware, scam and adult sites' },
+  { id: 'adguard', title: 'AdGuard, ad filter', servers: ['94.140.14.14', '94.140.15.15', '2a10:50c0::ad1:ff', '2a10:50c0::ad2:ff'], blocks: 'ads and trackers. Some games and apps need those to load' },
+  { id: 'adguard-family', title: 'AdGuard, family filter', servers: ['94.140.14.15', '94.140.15.16', '2a10:50c0::bad1:ff', '2a10:50c0::bad2:ff'], blocks: 'ads, trackers and adult sites. Some games and apps need those to load' }
 ]
 
 /** Domains games and their launchers look up all the time. */
@@ -374,7 +378,7 @@ async function timeLookups(servers: string[]): Promise<{ times: number[]; failed
 
 export async function benchmarkDns(currentServers: string[]): Promise<DnsResult[]> {
   const total = DNS_TEST_NAMES.length * 2
-  const list: { id: string; title: string; servers: string[]; current?: boolean }[] = DNS_PROVIDERS.map((p) => ({ ...p }))
+  const list: { id: string; title: string; servers: string[]; blocks?: string; current?: boolean }[] = DNS_PROVIDERS.map((p) => ({ ...p }))
   const mine = currentServers.filter((s) => !DNS_PROVIDERS.some((p) => p.servers.includes(s)))
   if (mine.length) list.unshift({ id: 'current', title: 'Your current DNS', servers: mine, current: true })
   else {

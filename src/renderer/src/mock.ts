@@ -6,6 +6,10 @@ import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, CONNECTION_ONLY, PRESETS } from '@
 import type { BloatView, CheckItem, ConnectionInfo, MatchPing, NetRegion, NetworkState, RegionResult, SystemInfo } from '@shared/types'
 import meta from './mock-tweaks.json'
 import { advise } from '@shared/advice'
+import { TYPICAL_MS } from '@shared/eta'
+import type { Report } from '@shared/sharing'
+// The real one: it has no ties to Electron, and a copy would only drift.
+import { BoostRunner } from '../../main/boost-runs'
 
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
 
@@ -44,6 +48,29 @@ export function createMockBridge(): Bridge {
   const views = (): TweakView[] => (meta as TweakMeta[]).map((t) => ({ ...t, state: state(t), hasBackup: applied.has(t.id), advice: advise(t.id, sys) }))
 
   let settings: AppSettings = { ...DEFAULT_SETTINGS }
+  // Boost-Ups take as long as they do on this pretend PC: a bit different every time. ?boost=fail makes one step fail, ?boost=slow drags.
+  const boostDemo = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('boost') : null
+  let notice = typeof location !== 'undefined' && new URLSearchParams(location.search).has('notice')
+  const report: Report = { v: 1, app: '2.4.0', pc: { disk: 'SSD', cores: '5-8', ram: '17-32', gpu: 'amd', laptop: false, win: 11 }, boosts: [], changes: [{ id: 'power.plan', on: true, ok: true }], repairs: [] }
+  const boostRuns: Record<string, number[]> = {}
+  const runner = new BoostRunner({
+    knowledge: () => ({ runs: boostRuns }),
+    save: () => undefined,
+    emit: (p) => emit('boostProgress', structuredClone(p)),
+    finished: (s) => void report.boosts.push({ id: s.id, ms: s.ms, expected: Math.round(s.expected), ok: s.ok })
+  })
+  const boostTasks = async (ids: string[]): Promise<Parameters<BoostRunner['run']>[2]> => {
+    const all = await api.boostTasks()
+    return ids.map((id) => ({
+      id,
+      title: all.find((t) => t.id === id)?.title ?? id,
+      run: async () => {
+        await wait((TYPICAL_MS[id] ?? 3000) * (boostDemo === 'slow' ? 3 : 0.45) * (0.85 + Math.random() * 0.3))
+        const ok = boostDemo !== 'fail' || id !== 'net.flush'
+        return { id, ok, message: ok ? undefined : 'Windows refused', freedBytes: ok && /^(ram|clean)/.test(id) ? Math.random() * 900 * 1024 ** 2 : undefined }
+      }
+    }))
+  }
   let gm: GameModeSettings = structuredClone(DEFAULT_GAME_MODE)
   let status: GameModeStatus = { active: false, manual: false, touched: [], pausedServices: [] }
   const activity: ActivityEntry[] = [
@@ -164,6 +191,8 @@ export function createMockBridge(): Bridge {
     { id: 'teamspersonal', title: 'Teams (personal) and Chat', description: 'The consumer Teams that Windows 11 pins to the taskbar and starts at sign-in.', recommended: true, installed: true },
     { id: 'phonelink', title: 'Phone Link', description: 'Connects an Android phone or iPhone and runs in the background to do it.', recommended: false, caution: 'Texts, calls and photos from your phone stop showing on the PC.', installed: true },
     { id: 'xboxapp', title: 'Xbox app', description: 'Storefront for PC Game Pass and Microsoft Store games.', recommended: false, caution: 'Needed to install and play PC Game Pass and many Microsoft Store games.', installed: true },
+    { id: 'widgets', title: 'Widgets', description: 'The news and weather board behind the taskbar, with the parts that keep it up to date in the background.', recommended: false, caution: 'The Widgets button stops working. "Turn off Widgets" below only hides it and is easier to undo.', installed: true },
+    { id: 'edge', title: 'Microsoft Edge', description: 'The browser Windows comes with. The part of it that other apps use to show web pages (WebView2) stays.', recommended: false, caution: 'Windows does not expect Edge to be missing: links in Widgets, Start search and some help pages do nothing without it, and a big Windows update can bring it back. Your Edge profile stays on the PC. Tachyon refuses if Edge is your only browser.', installed: true },
     { id: 'cortana', title: 'Cortana', description: 'The retired voice assistant.', recommended: true, installed: false, removedAt: Date.now() - 2 * 86_400_000 },
     { id: 'maps', title: 'Maps', description: 'Offline maps app.', recommended: true, installed: false }
   ]
@@ -268,17 +297,17 @@ export function createMockBridge(): Bridge {
       return groups
     },
     deleteBoostGroup: async (id) => (groups = groups.filter((g) => g.id !== id)),
+    boostProgress: async () => structuredClone(runner.list()),
     runBoostGroup: async (id) => {
-      await wait(1400)
       const g = groups.find((x) => x.id === id)!
-      const run: BoostRun = { groupId: id, at: Date.now(), results: g.tasks.map((t) => ({ id: t, ok: true, freedBytes: t.startsWith('ram') || t.startsWith('clean') ? Math.random() * 900 * 1024 ** 2 : undefined })) }
+      const run: BoostRun = { groupId: id, at: Date.now(), results: await runner.run(id, g.title, await boostTasks(g.tasks), false) }
       g.lastRun = run.at
       history.unshift(run)
       return run
     },
     runBoostTask: async (id) => {
-      await wait(900)
-      const run: BoostRun = { groupId: `task:${id}`, at: Date.now(), results: [{ id, ok: true, freedBytes: 312 * 1024 ** 2 }] }
+      const [t] = await boostTasks([id])
+      const run: BoostRun = { groupId: `task:${id}`, at: Date.now(), results: await runner.run(`task:${id}`, t.title, [t], false) }
       history.unshift(run)
       return run
     },
@@ -287,6 +316,10 @@ export function createMockBridge(): Bridge {
     setStartupItem: async (id, enabled) => (startup = startup.map((s) => (s.id === id ? { ...s, enabled } : s))),
     settings: async () => settings,
     setSettings: async (patch) => (settings = { ...settings, ...patch }),
+    sharing: async () => ({ available: true, notice, next: settings.shareResults && report.boosts.length ? report : null, last: null }),
+    sharingNotice: async (what) => {
+      if (what === 'answered') notice = false
+    },
     profiles: async () => profiles,
     saveProfile: async (name, includeGameMode) => {
       profiles = [{ id: String(Date.now()), name, createdAt: Date.now(), tweaks: [...applied], gameMode: includeGameMode ? { profile: gm.profile, custom: gm.custom, pauseList: gm.pauseList, exclusions: gm.exclusions } : undefined }, ...profiles]
@@ -348,6 +381,7 @@ export function createMockBridge(): Bridge {
         { id: 'google', title: 'Google', servers: ['8.8.8.8', '8.8.4.4'], median: 11.9, failed: 0, total: 20, current: netState.dnsProvider === 'google' },
         { id: 'quad9', title: 'Quad9', servers: ['9.9.9.9', '149.112.112.112'], median: 17.3, failed: 0, total: 20, current: netState.dnsProvider === 'quad9' },
         { id: 'current', title: 'Your current DNS', servers: ['192.168.1.1'], median: 24.6, failed: 1, total: 20, current: !netState.dnsProvider },
+        { id: 'adguard', title: 'AdGuard, ad filter', servers: ['94.140.14.14', '94.140.15.15'], median: 26.1, failed: 0, total: 20, blocks: 'ads and trackers. Some games and apps need those to load', current: netState.dnsProvider === 'adguard' },
         { id: 'opendns', title: 'OpenDNS', servers: ['208.67.222.222', '208.67.220.220'], median: 31.2, failed: 0, total: 20, current: netState.dnsProvider === 'opendns' }
       ]
     },
@@ -405,6 +439,7 @@ export function createMockBridge(): Bridge {
       return structuredClone(scanState)
     },
     openSettings: async () => {},
+    openPanel: async () => {},
     setRefreshRate: async (device, hz) => {
       await wait(500)
       void device

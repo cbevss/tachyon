@@ -1,17 +1,23 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import type { SharingState } from '@shared/sharing'
 import { toAccelerator } from '@shared/hotkeys'
+import { PANELS } from '@shared/panels'
 import { api } from '../bridge'
-import { useApp } from '../state'
+import { ago, useApp } from '../state'
 import { Button, PageHead, Section, Select, SettingRow, Toggle } from '../ui'
 
 const MB_STEPS = ['512', '1024', '2048', '4096', '8192']
 const mbLabel = (v: string): string => (Number(v) >= 1024 ? `${Number(v) / 1024} GB` : `${v} MB`)
 
 export function SettingsPage(): React.JSX.Element {
-  const { settings: s, patchSettings, update, setUpdate, toast, confirm, setTweaks, tweaks } = useApp()
+  const { settings: s, patchSettings, answerSharing, focus, update, setUpdate, toast, confirm, setTweaks, tweaks } = useApp()
   const [checking, setChecking] = useState(false)
   const [rp, setRp] = useState(false)
   const [reverting, setReverting] = useState(false)
+  const [sharing, setSharing] = useState<SharingState | null>(null)
+  useEffect(() => {
+    void api.sharing().then(setSharing)
+  }, [s?.shareResults])
   if (!s) return <div />
 
   const updateText = (): string => {
@@ -153,11 +159,34 @@ export function SettingsPage(): React.JSX.Element {
         </div>
       </Section>
 
+      <Section title="Windows tools">
+        <p className="muted small">Windows’ own settings windows, including the older ones that are hard to find.</p>
+        <div className="row-buttons">
+          {PANELS.map((p) => (
+            <Button key={p.id} variant="ghost" onClick={() => void api.openPanel(p.id).catch((e) => toast(`${p.title}: ${(e as Error).message}`, 'error'))}>
+              {p.title}
+            </Button>
+          ))}
+        </div>
+      </Section>
+
+      {sharing?.available && (
+        <SharingSection
+          state={sharing}
+          on={s.shareResults}
+          open={focus === 'sharing'}
+          onChange={async (v) => {
+            await patchSettings({ shareResults: v })
+            await answerSharing(v)
+          }}
+        />
+      )}
+
       <Section title="About">
         <div className="about">
           <p>
-            Tachyon is free and open source under the MIT license. There is no paid tier, no account and no ads, and it sends nothing about you anywhere. In the background it only
-            checks GitHub for its own updates. The network tools contact the servers they test (cloud regions, DNS providers and Cloudflare’s speed test) when you run them, or
+            Tachyon is free and open source under the MIT license. There is no paid tier, no account and no ads, and it never sends anything that says who you are. In the background it
+            checks GitHub for its own updates{sharing?.available ? ', and shares the anonymous results above if you leave that on' : ''}. The network tools contact the servers they test (cloud regions, DNS providers and Cloudflare’s speed test) when you run them, or
             during games if you turn on the match ping log.
           </p>
           <div className="row-buttons">
@@ -167,6 +196,49 @@ export function SettingsPage(): React.JSX.Element {
         </div>
       </Section>
     </div>
+  )
+}
+
+function SharingSection({ state, on, open, onChange }: { state: SharingState; on: boolean; open: boolean; onChange(v: boolean): void }): React.JSX.Element {
+  const [show, setShow] = useState(open)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (open) box.current?.scrollIntoView({ block: 'center' })
+  }, [open])
+  const report = state.next ?? state.last?.report
+  return (
+    <Section title="Sharing" id="sharing">
+      <div ref={box}>
+        <SettingRow
+          title="Share anonymous results"
+          help="How long Boost-Ups take, and which changes and repairs work or fail. In return your first time estimates come from PCs like yours. Goes out once a day at most, and never while Game Mode is on."
+        >
+          <Toggle label="Share anonymous results" on={on} onChange={onChange} />
+        </SettingRow>
+        <div className="row-buttons">
+          <Button aria-expanded={show} onClick={() => setShow((v) => !v)}>
+            {show ? 'Hide what is shared' : 'See what is shared'}
+          </Button>
+        </div>
+        {show && (
+          <div className="shared">
+            <p>
+              Your PC is only described in broad groups: SSD or hard drive, a range of processor cores and memory, the make of the graphics card, laptop or desktop, and Windows 10 or 11.
+              Names, files, games, programs, settings and exact hardware are never included, and a report has no ID, so it cannot be traced back to you. The server sees your internet
+              address while it receives a report, like every website does, and does not save it with the report.
+            </p>
+            {on && report ? (
+              <>
+                <p>{state.next ? 'This is the next report, exactly as it will be sent:' : `This is the last report, sent ${ago(state.last?.at).toLowerCase()}:`}</p>
+                <pre tabIndex={0}>{JSON.stringify(report, null, 2)}</pre>
+              </>
+            ) : (
+              <p>{on ? 'Nothing is waiting to be sent.' : 'Sharing is off. Nothing is collected or sent.'}</p>
+            )}
+          </div>
+        )}
+      </div>
+    </Section>
   )
 }
 

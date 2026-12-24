@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, Menu, nativeImage, net as web, Notification, powerMonitor, shell, Tray } from 'electron'
 import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { execFile } from 'node:child_process'
@@ -20,6 +20,7 @@ import type {
   TweakView
 } from '@shared/types'
 import { DEFAULT_GAME_MODE, DEFAULT_SETTINGS, NEW_IN_THIS_VERSION } from '@shared/catalog-meta'
+import { SHARING_SERVER } from '@shared/sharing'
 import { JsonFile } from './store'
 import { ps, psq } from './ps'
 import * as native from './native'
@@ -28,12 +29,15 @@ import { TweakEngine, createRestorePoint, type Backup } from './tweaks/engine'
 import { GameMode, restoreSession, setKeepTimer, type Session } from './gamemode'
 import { customGame, detectGames, readGameTweaks, setGameTweak } from './games'
 import { BOOST_MAP, BOOST_TASKS, BUILTIN_GROUPS, SCHEDULE_MS } from './boosts'
+import { BoostRunner } from './boost-runs'
+import { EMPTY_SHARING, Sharing, type SharingStore } from './sharing'
 import { listStartup, setStartup } from './startup'
 import { getSystemInfo, liveStats, setLaunchAtStartup } from './system'
 import { decodeShare, encodeShare } from './sharecode'
 import * as updater from './updater'
 import * as net from './network'
-import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat, storeSearchUrl } from './debloat'
+import { openPanel } from './panels'
+import { BLOAT_APPS, installedBloat, removeBloat, reinstallUrl, restoreBloat } from './debloat'
 import { collectFacts, evaluate, EXTERNAL_PAGES, setRefreshRate } from './checkup'
 import { runScan, stopScan } from './scan'
 import { shareRead } from './shared-read'
@@ -84,7 +88,9 @@ const store = {
   network: new JsonFile<{ dnsBackup?: net.DnsBackup; dnsProvider?: string; matches?: MatchPing[] }>(join(dataDir, 'network.json'), {}),
   debloat: new JsonFile<{ removed: Record<string, number> }>(join(dataDir, 'debloat.json'), { removed: {} }),
   scan: new JsonFile<{ report: ScanReport | null }>(join(dataDir, 'scan.json'), { report: null }),
-  repairs: new JsonFile<{ done: StoredRepair[] }>(join(dataDir, 'repairs.json'), { done: [] })
+  repairs: new JsonFile<{ done: StoredRepair[] }>(join(dataDir, 'repairs.json'), { done: [] }),
+  timings: new JsonFile<{ runs: Record<string, number[]> }>(join(dataDir, 'timings.json'), { runs: {} }),
+  sharing: new JsonFile<SharingStore>(join(dataDir, 'sharing.json'), EMPTY_SHARING)
 }
 
 // Built-in routines added by a newer version reach people who already have a saved list.
@@ -148,6 +154,20 @@ function iconPath(): string {
   const p = join(app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'), 'icon.png')
   return existsSync(p) ? p : ''
 }
+
+/* ---------------- Sharing ---------------- */
+
+const sharing = new Sharing({
+  store: store.sharing,
+  server: SHARING_SERVER,
+  enabled: () => store.settings.get().shareResults,
+  version: app.getVersion(),
+  system: async () => sysInfo ?? (await getSystemInfo()),
+  known: { boosts: new Set(BOOST_TASKS.map((t) => t.id)), changes: new Set(TWEAKS.map((t) => t.id)) },
+  fetch: (url, init) => web.fetch(url, { ...init, credentials: 'omit' })
+})
+
+let noticeOnPage = false
 
 /* ---------------- Tweaks ---------------- */
 
@@ -220,6 +240,7 @@ async function runTweaks(ids: string[], mode: 'apply' | 'revert'): Promise<Apply
     results.push(r)
     emit('tweaks', tweakViews())
   }
+  sharing.changes(results.map((r) => ({ id: r.id, on: mode === 'apply', ok: r.ok })))
   const ok = results.filter((r) => r.ok).length
   const failed = results.length - ok
   if (results.length) {
@@ -382,7 +403,7 @@ let bloatInstalled: Set<string> | null = null
 async function bloatViews(refresh: boolean): Promise<import('@shared/types').BloatView[]> {
   if (!bloatInstalled || refresh) bloatInstalled = await installedBloat()
   const removed = store.debloat.get().removed
-  return BLOAT_APPS.map(({ match: _m, ...a }) => ({ ...a, installed: bloatInstalled!.has(a.id), removedAt: bloatInstalled!.has(a.id) ? undefined : removed[a.id] }))
+  return BLOAT_APPS.map(({ match: _m, store: _s, own: _o, ...a }) => ({ ...a, installed: bloatInstalled!.has(a.id), removedAt: bloatInstalled!.has(a.id) ? undefined : removed[a.id] }))
 }
 
 /* ---------------- Games ---------------- */
@@ -476,14 +497,21 @@ gameMode.on('deactivated', (g, reason) => {
 
 /* ---------------- Boost-Ups ---------------- */
 
-async function runGroup(id: string, silent = false): Promise<BoostRun> {
+const boosts = new BoostRunner({
+  knowledge: () => ({ runs: store.timings.get().runs, others: sharing.typical(), slowDisk: sysInfo?.systemDisk === 'HDD' }),
+  save: (runs) => store.timings.set({ runs }),
+  emit: (p) => emit('boostProgress', p),
+  finished: (s) => sharing.boost(s)
+})
+
+async function runGroup(id: string, background = false): Promise<BoostRun> {
   const g = store.boosts.get().groups.find((x) => x.id === id)
   if (!g) throw new Error('Unknown Boost-Up')
-  const results = []
-  for (const t of g.tasks) {
-    const task = BOOST_MAP.get(t)
-    if (task) results.push(await task.run())
-  }
+  const tasks = g.tasks.map((t) => BOOST_MAP.get(t)).filter((t) => t !== undefined)
+  const joined = boosts.running(id)
+  const results = await boosts.run(id, g.title, tasks, background)
+  // Someone else asked for this run first, and writes it down.
+  if (joined) return { groupId: id, at: Date.now(), results }
   const run: BoostRun = { groupId: id, at: Date.now(), results }
   store.boosts.update((b) => {
     const gg = b.groups.find((x) => x.id === id)
@@ -494,7 +522,6 @@ async function runGroup(id: string, silent = false): Promise<BoostRun> {
   const freed = results.reduce((s, r) => s + (r.freedBytes ?? 0), 0)
   const failed = results.filter((r) => !r.ok).length
   log('boost', `${g.title}: ${results.length - failed}/${results.length} tasks${freed ? `, freed ${fmtBytes(freed)}` : ''}`, failed === 0)
-  if (!silent) emit('boost', run)
   return run
 }
 
@@ -645,11 +672,11 @@ const api: TachyonApi = {
     return gameViews()
   },
 
-  boostTasks: async () => BOOST_TASKS.map(({ id, title, description, destructive, slow }) => ({ id, title, description, destructive, slow })),
+  boostTasks: async () => BOOST_TASKS.map(({ run: _r, ...t }) => t),
   boostGroups: async () => store.boosts.get().groups,
   saveBoostGroup: async (g) => {
     store.boosts.update((b) => {
-      const clean: BoostGroup = { ...g, id: g.id || randomUUID(), tasks: g.tasks.filter((t) => BOOST_MAP.has(t)), title: g.title.slice(0, 40) || 'Untitled' }
+      const clean: BoostGroup = { ...g, id: g.id || randomUUID(), tasks: g.tasks.filter((t) => BOOST_MAP.has(t) && !BOOST_MAP.get(t)!.solo), title: g.title.slice(0, 40) || 'Untitled' }
       const i = b.groups.findIndex((x) => x.id === clean.id)
       if (i >= 0) b.groups[i] = { ...b.groups[i], ...clean, builtin: b.groups[i].builtin }
       else b.groups.push(clean)
@@ -664,7 +691,9 @@ const api: TachyonApi = {
   runBoostTask: async (id) => {
     const t = BOOST_MAP.get(id)
     if (!t) throw new Error('Unknown task')
-    const result = await t.run()
+    const joined = boosts.running(`task:${id}`)
+    const [result] = await boosts.run(`task:${id}`, t.title, [t], false)
+    if (joined) return { groupId: `task:${id}`, at: Date.now(), results: [result] }
     const run: BoostRun = { groupId: `task:${id}`, at: Date.now(), results: [result] }
     store.boosts.update((b) => {
       b.history.unshift(run)
@@ -674,6 +703,7 @@ const api: TachyonApi = {
     return run
   },
   boostHistory: async () => store.boosts.get().history,
+  boostProgress: async () => boosts.list(),
 
   startupItems: () => listStartup(),
   setStartupItem: async (id, enabled) => {
@@ -702,8 +732,19 @@ const api: TachyonApi = {
       }
     }
     if (patch.autoUpdate !== undefined) updater.setAutoDownload(patch.autoUpdate)
+    if (patch.shareResults !== undefined) {
+      sharing.noticeAnswered()
+      if (!patch.shareResults) sharing.forget()
+    }
     applyRealtime()
     return next
+  },
+  sharing: () => sharing.state(),
+  sharingNotice: async (what) => {
+    if (what === 'answered') return sharing.noticeAnswered()
+    // Tachyon can start in the tray, where the page loads but nobody sees it.
+    noticeOnPage = true
+    if (win?.isVisible()) sharing.noticeShown()
   },
 
   profiles: async () => store.profiles.get(),
@@ -808,9 +849,11 @@ const api: TachyonApi = {
       const state = await runRepair(f.repair)
       if (f.repair.every((s) => UNDOABLE.includes(s.do))) store.repairs.update((r) => void r.done.unshift({ id: randomUUID(), finding: id, title: f.title, at: Date.now(), steps: f.repair!, state, ...(restart ? { restart } : {}) }))
     } catch (e) {
+      sharing.repairs(f.repair.map((s) => s.do), false)
       log('system', `Could not fix: ${f.title} (${(e as Error).message})`, false)
       throw e
     }
+    sharing.repairs(f.repair.map((s) => s.do), true)
     log('apply', `Fixed: ${f.title}`)
     return markFixed([id], restart)
   },
@@ -826,6 +869,7 @@ const api: TachyonApi = {
     log('revert', `Undid the fix for: ${r.title}`)
     return scanState()
   },
+  openPanel,
   openSettings: async (uri) => {
     if (/^(ms-settings:[a-z-]+|windowsdefender:)$/.test(uri)) await shell.openExternal(uri)
   },
@@ -857,10 +901,10 @@ const api: TachyonApi = {
   restoreBloat: async (id) => {
     const r = await restoreBloat(id)
     const title = BLOAT_APPS.find((a) => a.id === id)?.title ?? id
-    if (r.ok && r.via === 'store') await shell.openExternal(storeSearchUrl(id))
+    if (r.ok && r.via !== 'local') await shell.openExternal(reinstallUrl(id))
     if (r.ok && r.via === 'local') store.debloat.update((d) => void delete d.removed[id])
     bloatInstalled = null
-    log('revert', r.ok ? (r.via === 'local' ? `Reinstalled ${title}` : `Opened the Microsoft Store to reinstall ${title}`) : `Could not reinstall ${title}`, r.ok)
+    log('revert', r.ok ? (r.via === 'local' ? `Reinstalled ${title}` : `Opened ${r.via === 'web' ? 'Microsoft’s download page' : 'the Microsoft Store'} to reinstall ${title}`) : `Could not reinstall ${title}`, r.ok)
     return r
   },
 
@@ -940,6 +984,9 @@ function createWindow(show: boolean): void {
       e.preventDefault()
       win?.hide()
     }
+  })
+  win.on('show', () => {
+    if (noticeOnPage) sharing.noticeShown()
   })
   win.on('closed', () => {
     win = null
@@ -1092,6 +1139,11 @@ app.whenReady().then(async () => {
   void refreshStatus().catch(() => undefined)
   void loadGames(false).catch(() => undefined)
   watchConnection()
+  powerMonitor.on('suspend', () => boosts.slept())
+  // Never during a game: a report can wait.
+  const share = (): void => void (gameMode.isActive() || sharing.tick())
+  setTimeout(share, 120_000)
+  setInterval(share, 3_600_000)
 })
 
 app.on('before-quit', (e) => {

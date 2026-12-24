@@ -82,10 +82,18 @@ describe('lists', () => {
     expect(new Set(BLOAT_APPS.map((a) => a.id)).size).toBe(BLOAT_APPS.length)
     for (const a of BLOAT_APPS) {
       expect(protectedHits(a.match), a.id).toEqual([])
-      expect(a.match.length, a.id).toBeGreaterThan(0)
+      expect(a.match.length > 0 || a.own, a.id).toBeTruthy()
       for (const m of a.match) expect(m, a.id).not.toBe('*')
       if (!a.recommended) expect(a.caution || a.description, a.id).toBeTruthy()
     }
+    // Removing these takes something away that games or everyday use rely on, so each one says what.
+    for (const id of ['edge', 'onedrive', 'xboxsignin', 'xboxapp', 'widgets']) {
+      const a = BLOAT_APPS.find((x) => x.id === id)!
+      expect(a.recommended, id).toBe(false)
+      expect(a.caution?.length ?? 0, id).toBeGreaterThan(60)
+    }
+    // The desktop itself is made of packages with almost the same name as Widgets.
+    expect(protectedHits(['MicrosoftWindows.Client.CBS', 'MicrosoftWindows.Client.*'])).toHaveLength(2)
     expect(protectedHits(['Microsoft.WindowsStore', 'Microsoft.VCLibs.140.00', 'Microsoft.Xbox*', 'Microsoft.BingNews'])).toEqual([
       'Microsoft.WindowsStore',
       'Microsoft.VCLibs.140.00',

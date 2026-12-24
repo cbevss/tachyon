@@ -3,6 +3,7 @@ import type {
   ActivityEntry,
   AppSettings,
   ApplyResult,
+  BoostProgress,
   GameModeSettings,
   GameModeStatus,
   LiveStats,
@@ -55,6 +56,11 @@ interface Ctx {
   update: UpdateState | null
   setUpdate(u: UpdateState): void
   activity: ActivityEntry[]
+  /** Boost-Ups that are running or have just ended. */
+  boosts: BoostProgress[]
+  /** The notice that anonymous results are shared still needs an answer. */
+  sharingNotice: boolean
+  answerSharing(on: boolean): Promise<void>
   toasts: Toast[]
   toast(text: string, kind?: Toast['kind']): void
   confirm(o: ConfirmOpts): Promise<boolean>
@@ -87,6 +93,8 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
   const [settings, setSettingsState] = useState<AppSettings | null>(null)
   const [update, setUpdate] = useState<UpdateState | null>(null)
   const [activity, setActivity] = useState<ActivityEntry[]>([])
+  const [boosts, setBoosts] = useState<BoostProgress[]>([])
+  const [sharingNotice, setSharingNotice] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
   const [pendingConfirm, setPendingConfirm] = useState<Ctx['pendingConfirm']>(null)
   const [maximized, setMaximized] = useState(false)
@@ -135,11 +143,21 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
     void api.settings().then(setSettingsState)
     void api.updateState().then(setUpdate)
     void api.activity().then(setActivity)
+    void api.boostProgress().then((l) => setBoosts((b) => (b.length ? b : l)))
+    void api.sharing().then((s) => {
+      setSharingNotice(s.notice)
+      if (s.notice) void api.sharingNotice('shown')
+    })
     const offs = [
       on<TweakView[]>('tweaks', setTweakList),
       on<LiveStats>('stats', pushStats),
       on<GameModeStatus>('gamemode', () => void refreshGm()),
       on<UpdateState>('update', setUpdate),
+      on<BoostProgress>('boostProgress', (p) => {
+        setBoosts((b) => (b.some((x) => x.key === p.key) ? b.map((x) => (x.key === p.key ? p : x)) : [...b, p]))
+        // The result stays up for a moment, unless the same Boost-Up was started again.
+        if (p.ended) setTimeout(() => setBoosts((b) => b.filter((x) => x.key !== p.key || x.since !== p.since)), 5000)
+      }),
       on<ActivityEntry>('activity', (e) => setActivity((a) => [e, ...a].slice(0, 300))),
       on<{ page?: PageId; maximized?: boolean }>('navigate', (n) => {
         if (n.page) setPage(n.page)
@@ -275,6 +293,15 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
     [toast]
   )
 
+  const answerSharing = useCallback(
+    async (on: boolean) => {
+      setSharingNotice(false)
+      if (on) await api.sharingNotice('answered')
+      else await patchSettings({ shareResults: false })
+    },
+    [patchSettings]
+  )
+
   const go = useCallback((p: PageId, f?: string) => {
     setPage(p)
     setFocus(f)
@@ -304,6 +331,9 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       update,
       setUpdate,
       activity,
+      boosts,
+      sharingNotice,
+      answerSharing,
       toasts,
       toast,
       confirm,
@@ -312,7 +342,7 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       pendingConfirm,
       maximized
     }),
-    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, noteReboot, gm, patchGameMode, settings, patchSettings, update, activity, toasts, toast, confirm, ask, checkAdvice, pendingConfirm, maximized]
+    [page, go, focus, sys, stats, history, tweaks, tweaksLoading, refreshTweaks, busy, setTweaks, rebootNeeded, noteReboot, gm, patchGameMode, settings, patchSettings, update, activity, boosts, sharingNotice, answerSharing, toasts, toast, confirm, ask, checkAdvice, pendingConfirm, maximized]
   )
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>
 }

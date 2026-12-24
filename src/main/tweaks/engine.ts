@@ -117,6 +117,9 @@ export function compileRevert(t: TweakDef, backup: Backup | undefined): string {
   return lines.join('\n')
 }
 
+/** Status checks share one list of Windows features (see the prelude); this makes the next check read it again. */
+const FRESH = '$global:TachyonFeatures = $null'
+
 export class TweakEngine {
   constructor(
     private tweaks: TweakDef[],
@@ -132,7 +135,7 @@ export class TweakEngine {
     const body = scripted
       .map((t) => `try { $res[${psq(t.id)}] = (& { ${compileCheck(t)} }) } catch { $res[${psq(t.id)}] = 'unknown' }`)
       .join('\n')
-    const raw = await ps.run<Record<string, string>>(`$res = @{}\n${body}\nreturn $res`, 120_000)
+    const raw = await ps.run<Record<string, string>>(`${FRESH}\n$res = @{}\n${body}\nreturn $res`, 120_000)
     const out: Record<string, TweakState> = {}
     for (const t of scripted) out[t.id] = normalizeState(raw?.[t.id])
     await Promise.all(
@@ -156,7 +159,7 @@ export class TweakEngine {
       return (await t.native.check()) ? 'applied' : 'off'
     }
     try {
-      return normalizeState(await ps.run<string>(compileCheck(t)))
+      return normalizeState(await ps.run<string>(`${FRESH}\n${compileCheck(t)}`))
     } catch {
       return 'unknown'
     }
@@ -175,7 +178,7 @@ export class TweakEngine {
       if (t.native) {
         backup = { at: Date.now(), native: await t.native.apply() }
       } else {
-        const st = await ps.run<{ reg?: unknown[]; svc?: (number | null)[]; script?: unknown }>(compileApply(t), 120_000)
+        const st = await ps.run<{ reg?: unknown[]; svc?: (number | null)[]; script?: unknown }>(compileApply(t), t.timeout ?? 120_000)
         backup = { at: Date.now(), reg: st?.reg ?? [], svc: st?.svc ?? [], script: st?.script ?? null }
       }
       // Keep the oldest backup: it holds the values from before Tachyon touched anything.
@@ -193,7 +196,7 @@ export class TweakEngine {
     const backup = this.backups.get(id)
     try {
       if (t.native) await t.native.revert(backup?.native)
-      else await ps.run(compileRevert(t, backup), 120_000)
+      else await ps.run(compileRevert(t, backup), t.timeout ?? 120_000)
       this.backups.delete(id)
       t.after?.revert?.()
       const state = await this.status(id)

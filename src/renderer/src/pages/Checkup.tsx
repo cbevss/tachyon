@@ -96,7 +96,6 @@ export function Checkup(): React.JSX.Element {
       return true
     }
     if (f.kind === 'boost') {
-      toast('Working on it. This can take a few minutes.', 'info')
       const r = (await api.runBoostTask(f.id)).results[0]
       if (!r?.ok) throw new Error(r?.message ?? 'That did not work')
       setState(await api.markFixed([it.id], false))

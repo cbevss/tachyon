@@ -91,6 +91,16 @@ const AVOID: Record<string, Rule[]> = {
   'devices.audioidle': [(s) => s.isLaptop && 'This is a laptop. Sound hardware that never powers down shortens battery life.'],
   'power.wakedevices': [(s) => s.isLaptop && 'This is a laptop. With this on, opening the lid or pressing the power button is the only way to wake it.'],
   'services.hyperv': [(s) => s.virtualMachine && 'This Windows runs inside a virtual machine, which needs these services to talk to its host.'],
+  'features.hyperv': [
+    (s) => s.virtualMachine && 'This Windows already runs inside a virtual machine. Most hosts do not allow another layer of them inside it.',
+    () => 'With it on, Windows itself runs on top of the virtual machine layer. Games lose a few percent and some anti-cheat systems and emulators refuse to start. Only turn it on if you need virtual machines.'
+  ],
+  'features.wsl': [() => 'It switches on the virtual machine layer in Windows, which costs games a few percent. Only turn it on if you need Linux on this PC.'],
+  'features.sandbox': [() => 'It switches on the virtual machine layer in Windows, which costs games a few percent. Only turn it on if you try out unknown programs.'],
+  'updates.off': [() => 'Without updates this PC gets no security fixes, and downloads in the Store and the Xbox app stop. "Ask before installing updates" keeps Windows from interrupting a game without that cost.'],
+  'visuals.utcclock': [() => 'Only right for a PC that also starts Linux. With just Windows on it, the clock can be hours off after every restart.'],
+  'services.offline': [(s) => s.isLaptop && 'This is a laptop. The mobile hotspot stops working while this is on.'],
+  'security.autologon': [(s) => s.isLaptop && 'This is a laptop. Anyone who picks it up would be signed in to everything you use.'],
   'privacy.location': [(s) => s.isLaptop && 'This is a laptop. Find my device and automatic time zones need location.']
 }
 

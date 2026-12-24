@@ -191,6 +191,94 @@ export const BOOST_TASKS: BoostTask[] = [
   ),
   psTask(
     {
+      id: 'clean.resetbase',
+      title: 'Make installed updates permanent',
+      description: 'Deletes the copies Windows keeps so that updates can be uninstalled. Frees more than the normal component cleanup, often another few gigabytes.',
+      warning: 'None of the updates installed so far can be uninstalled afterwards, even if one of them turns out to cause problems.',
+      destructive: true,
+      slow: true
+    },
+    String.raw`
+      $before = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
+      $r = Invoke-Native 'dism.exe' @('/Online', '/Cleanup-Image', '/StartComponentCleanup', '/ResetBase', '/NoRestart')
+      if ($r.code -ne 0 -and $r.code -ne 3010) { throw "Windows could not do this now (code $($r.code)). Restart your PC to finish waiting updates, then try again." }
+      $after = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
+      return @{ freed = [math]::Max([int64]0, [int64]$after - [int64]$before) }`,
+    2_700_000
+  ),
+  psTask(
+    {
+      id: 'clean.oldwindows',
+      title: 'Remove the previous Windows and upgrade leftovers',
+      description: 'Deletes the Windows.old folder, setup files and logs that a big Windows update leaves behind. They can take 20 GB or more. Your downloads and the recycle bin are not touched.',
+      warning: 'You can no longer go back to the version of Windows you had before the last big update.',
+      destructive: true,
+      slow: true
+    },
+    String.raw`
+      $exe = "$env:SystemRoot\System32\cleanmgr.exe"
+      if (-not (Test-Path -LiteralPath $exe)) { throw 'This version of Windows has no Disk Cleanup.' }
+      $root = 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches'
+      $have = @(Get-SubKeyNames $root)
+      $want = @('Previous Installations', 'Temporary Setup Files', 'Upgrade Discarded Files', 'Windows Upgrade Log Files', 'Windows Reset Log Files', 'Setup Log Files', 'Update Cleanup', 'Old ChkDsk Files', 'RetailDemo Offline Content', 'Feedback Hub Archive log files', 'Diagnostic Data Viewer database files') | Where-Object { $have -contains $_ }
+      $before = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
+      try {
+        foreach ($w in $want) { Write-Reg "$root\$w" 'StateFlags7390' 'DWord' 2 }
+        $p = Start-Process -FilePath $exe -ArgumentList '/sagerun:7390' -PassThru -WindowStyle Hidden -ErrorAction Stop
+        if (-not $p.WaitForExit(2400000)) { throw 'Disk Cleanup is still working in the background.' }
+      } finally { foreach ($w in $want) { Remove-Reg "$root\$w" 'StateFlags7390' } }
+      $after = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
+      return @{ freed = [math]::Max([int64]0, [int64]$after - [int64]$before) }`,
+    2_700_000
+  ),
+  psTask(
+    {
+      id: 'sys.diskcheck',
+      title: 'Check your drives for errors',
+      description: 'Looks through the file system of every drive while you keep using the PC, and marks damage for repair. File system errors cause crashes, missing files and games that will not update.',
+      slow: true
+    },
+    String.raw`
+      $bad = @(); $ok = @(); $no = @()
+      foreach ($v in @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter -and "$($_.DriveType)" -eq 'Fixed' -and "$($_.FileSystemType)" -match '^(NTFS|ReFS)$' })) {
+        try { $r = "$(Repair-Volume -DriveLetter $v.DriveLetter -Scan -ErrorAction Stop)" } catch { $no += "$($v.DriveLetter):"; continue }
+        if ($r -eq 'NoErrorsFound') { $ok += "$($v.DriveLetter):" } else { $bad += "$($v.DriveLetter):" }
+      }
+      if ($bad.Count) { throw "Errors found on $($bad -join ', '). Run a full scan in Checkup to repair them." }
+      if (-not $ok.Count) { throw 'Windows could not check any drive.' }
+      return @{ message = "No errors on $($ok -join ', ')$(if ($no.Count) { ". Could not check $($no -join ', ')" })" }`,
+    1_800_000
+  ),
+  psTask(
+    {
+      id: 'sys.winget',
+      title: 'Repair the Windows app installer',
+      description: 'Sets up App Installer again, the part of Windows that installs apps from the Store and from commands (winget). Fixes "winget is not recognized" and app installers that will not open.'
+    },
+    String.raw`
+      if (-not (Get-AppxPackage Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue) -and -not (Get-AppxPackage -AllUsers Microsoft.DesktopAppInstaller -ErrorAction SilentlyContinue)) { throw 'App Installer is missing. Install "App Installer" from the Microsoft Store.' }
+      Add-AppxPackage -RegisterByFamilyName -MainPackage 'Microsoft.DesktopAppInstaller_8wekyb3d8bbwe' -ErrorAction Stop
+      return @{ message = 'The app installer is set up again' }`,
+    300_000
+  ),
+  psTask(
+    {
+      id: 'sys.bitlocker',
+      title: 'Turn off BitLocker on the Windows drive',
+      description: 'Decrypts the drive Windows is on. Encryption costs some SSD speed on many PCs, and it is what asks for a recovery key after a BIOS update.',
+      warning: 'Everything on the drive can then be read by anyone who gets hold of it, by putting it in another PC. Do not do this on a laptop. Decrypting runs in the background and can take an hour; keep the PC plugged in. You can switch encryption back on in Settings under Privacy and security.',
+      destructive: true,
+      solo: true
+    },
+    String.raw`
+      if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) { return @{ message = 'This version of Windows has no BitLocker' } }
+      $v = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop
+      if ("$($v.VolumeStatus)" -eq 'FullyDecrypted') { return @{ message = 'The Windows drive is not encrypted' } }
+      if ("$($v.VolumeStatus)" -ne 'DecryptionInProgress') { Disable-BitLocker -MountPoint $env:SystemDrive -ErrorAction Stop | Out-Null }
+      return @{ message = 'Windows is decrypting the drive in the background. Keep the PC on until it is done.' }`
+  ),
+  psTask(
+    {
       id: 'sys.wureset',
       title: 'Reset Windows Update',
       description: 'Stops the update services, sets aside the update download and signature stores so Windows rebuilds them, and starts the services again. Fixes updates that are stuck downloading or fail with the same error every time.',

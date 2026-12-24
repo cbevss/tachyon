@@ -46,6 +46,8 @@ export interface TweakDef extends TweakMeta {
   applicable?: string
   native?: NativeImpl
   after?: { apply?: () => void; revert?: () => void }
+  /** How long turning it on or off may take, in ms, when Windows has to download or build something. */
+  timeout?: number
   /**
    * Windows or the driver usually has this on already and there is no safe value to put back.
    * Without a backup of something different, it is shown as already on and cannot be turned off.

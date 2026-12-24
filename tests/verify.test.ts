@@ -16,7 +16,7 @@ import { compileApply, compileCheck, compileRevert, TweakEngine, type Backup } f
 import { decodeShare, encodeShare } from '../src/main/sharecode'
 import { BOOST_SCRIPTS } from '../src/main/boosts'
 import { PS as NET_SCRIPTS } from '../src/main/network'
-import { BLOAT_APPS, REMOVE_SCRIPT, RESTORE_SCRIPT } from '../src/main/debloat'
+import { BLOAT_APPS, OWN_INSTALLED, REMOVE_EDGE, REMOVE_ONEDRIVE, REMOVE_SCRIPT, RESTORE_ONEDRIVE, RESTORE_SCRIPT } from '../src/main/debloat'
 import { QOS_OFF, QOS_ON } from '../src/main/games'
 import { FACTS_SCRIPT, setRefreshScript } from '../src/main/checkup'
 import * as PROBES from '../src/main/scan/probes'
@@ -70,6 +70,10 @@ describe('generated PowerShell', () => {
       { name: 'network primary adapter', code: NET_SCRIPTS.primaryId },
       { name: 'debloat remove', code: `$Match = ${match}; $Everyone = $true\n${REMOVE_SCRIPT}` },
       { name: 'debloat restore', code: `$Match = ${match}\n${RESTORE_SCRIPT}` },
+      { name: 'debloat own programs', code: OWN_INSTALLED },
+      { name: 'debloat remove Edge', code: REMOVE_EDGE },
+      { name: 'debloat remove OneDrive', code: REMOVE_ONEDRIVE },
+      { name: 'debloat restore OneDrive', code: RESTORE_ONEDRIVE },
       { name: 'game network priority on', code: `$Exe = 'C:\\Games\\game.exe'\n${QOS_ON}` },
       { name: 'game network priority off', code: `$Exe = 'C:\\Games\\game.exe'\n${QOS_OFF}` },
       { name: 'checkup facts', code: FACTS_SCRIPT },
@@ -181,6 +185,6 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
       expect(reverted.error, `${t.id} revert`).toBeUndefined()
       expect(reverted.state, `${t.id} state after revert`).toBe(before)
       results.push(`${t.id}: ${before} -> apply ${applied.state} -> revert ${reverted.state}`)
-    }, 240_000)
+    }, (t.timeout ?? 120_000) * 2)
   }
 })

@@ -1,0 +1,95 @@
+// Removes programs and runs the cleanups that cannot be undone. Only ever on a GitHub machine that is thrown away
+// afterwards: both switches below have to be set, and the second one is set by GitHub itself.
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { ps } from '../src/main/ps'
+import { BOOST_MAP } from '../src/main/boosts'
+import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat } from '../src/main/debloat'
+
+const allowed = process.env.TACHYON_THROWAWAY === '1' && process.env.GITHUB_ACTIONS === 'true'
+const part = process.env.TACHYON_PART
+const note = (line: string): void => (process.env.TACHYON_RESULTS ? appendFileSync(process.env.TACHYON_RESULTS, `${line}\n`) : console.log(line))
+const SHELL_FOLDERS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders'
+
+describe.runIf(allowed && part === 'apps')('removing apps', () => {
+  afterAll(() => ps.dispose())
+
+  it('knows what is installed', async () => note(`installed: ${[...(await installedBloat())].join(', ')}`))
+
+  it('OneDrive: refuses while folders are in it, then goes without touching the files', async () => {
+    const has = (await installedBloat()).has('onedrive')
+    const dir = join(homedir(), 'OneDrive')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'mine.txt'), 'keep me')
+    await ps.run(`$global:was = Read-Reg '${SHELL_FOLDERS}' 'Desktop'; Write-Reg '${SHELL_FOLDERS}' 'Desktop' 'ExpandString' '%USERPROFILE%\\OneDrive\\Desktop'; return 1`)
+    const refused = await removeBloat('onedrive', false)
+    await ps.run(`Write-Reg '${SHELL_FOLDERS}' 'Desktop' 'ExpandString' '%USERPROFILE%\\Desktop'; return 1`)
+    expect(refused.ok).toBe(false)
+    expect(refused.error).toContain('stored in OneDrive')
+    if (!has) {
+      const back = await restoreBloat('onedrive')
+      note(`onedrive was not installed; installing it: ${back.via ?? back.error}`)
+      if (back.via !== 'local') return
+    }
+    const r = await removeBloat('onedrive', false)
+    note(`onedrive removed: ${r.ok} ${r.error ?? ''}`)
+    expect(r.error).toBeUndefined()
+    expect((await installedBloat()).has('onedrive')).toBe(false)
+    expect(readFileSync(join(dir, 'mine.txt'), 'utf8')).toBe('keep me')
+  }, 700_000)
+
+  it('Edge: goes, and leaves WebView2 and the profile', async () => {
+    if (!(await installedBloat()).has('edge')) return note('edge was not installed')
+    const webview = `return [bool](Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\\Microsoft\\EdgeWebView\\Application\\*\\msedgewebview2.exe" -ErrorAction SilentlyContinue)`
+    const before = await ps.run<boolean>(webview)
+    const profile = join(process.env.LOCALAPPDATA!, 'Microsoft', 'Edge', 'User Data')
+    mkdirSync(profile, { recursive: true })
+    writeFileSync(join(profile, 'mine.txt'), 'keep me')
+    const r = await removeBloat('edge', false)
+    note(`edge removed: ${r.ok} ${r.error ?? ''}; WebView2 before ${before}, after ${await ps.run<boolean>(webview)}`)
+    expect(r.error).toBeUndefined()
+    expect((await installedBloat()).has('edge')).toBe(false)
+    expect(await ps.run<boolean>(webview)).toBe(before)
+    expect(readFileSync(join(profile, 'mine.txt'), 'utf8')).toBe('keep me')
+    expect(await ps.run<boolean>(`return (Test-Path "$env:SystemRoot\\SystemApps\\Microsoft.MicrosoftEdge_8wekyb3d8bbwe\\MicrosoftEdge.exe")`)).toBe(false)
+  }, 700_000)
+
+  for (const a of BLOAT_APPS.filter((x) => !x.own)) {
+    it(`${a.id}: goes and comes back`, async () => {
+      if (!(await installedBloat()).has(a.id)) return
+      const r = await removeBloat(a.id, false)
+      const gone = !(await installedBloat()).has(a.id)
+      const back = await restoreBloat(a.id)
+      note(`${a.id}: removed ${r.ok} ${r.error ?? ''}; gone ${gone}; back ${back.via ?? back.error}, installed ${(await installedBloat()).has(a.id)}`)
+      expect(r.error).toBeUndefined()
+      expect(gone).toBe(true)
+      if (back.via === 'local') expect((await installedBloat()).has(a.id)).toBe(true)
+    }, 700_000)
+  }
+})
+
+describe.runIf(allowed && part?.startsWith('task:'))('maintenance', () => {
+  afterAll(() => ps.dispose())
+  for (const id of (part ?? '').replace(/^task:/, '').split(',')) {
+    it(id, async () => {
+      if (id === 'clean.oldwindows') {
+        // Something for it to find, and something it must leave alone.
+        await ps.run(String.raw`New-Item -ItemType Directory -Force "$env:SystemDrive\Windows.old\Windows" | Out-Null; [IO.File]::WriteAllBytes("$env:SystemDrive\Windows.old\Windows\old.bin", (New-Object byte[] 50MB)); return 1`)
+      }
+      const keep = join(homedir(), 'Downloads')
+      mkdirSync(keep, { recursive: true })
+      writeFileSync(join(keep, 'mine.txt'), 'keep me')
+      const t = Date.now()
+      const r = await BOOST_MAP.get(id)!.run()
+      note(`${id}: ${JSON.stringify(r)} in ${Math.round((Date.now() - t) / 1000)} s; Windows.old ${await ps.run<boolean>('return (Test-Path "$env:SystemDrive\\Windows.old")')}`)
+      expect(r.ok, r.message).toBe(true)
+      expect(readFileSync(join(keep, 'mine.txt'), 'utf8')).toBe('keep me')
+      if (id === 'clean.oldwindows') {
+        const left = await ps.run<number>(String.raw`$n = 0; foreach ($k in @(Get-SubKeyNames 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches')) { if ((Read-Reg "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\$k" 'StateFlags7390').exists) { $n++ } }; return $n`)
+        expect(left).toBe(0)
+      }
+    }, 2_700_000)
+  }
+})
