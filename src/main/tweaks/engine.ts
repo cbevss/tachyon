@@ -67,6 +67,9 @@ ${body}
 }`
 }
 
+/** Values with their place in the backup, last one first: the first one written knows which keys had to be created. */
+const lastFirst = <T>(l: T[] | undefined): [T, number][] => (l ?? []).map((v, i): [T, number] => [v, i]).reverse()
+
 export function compileApply(t: TweakDef): string {
   const lines: string[] = ['$st = @{ reg = @(); svc = @(); script = $null }', 'try {']
   for (const op of t.reg ?? []) {
@@ -82,7 +85,7 @@ export function compileApply(t: TweakDef): string {
   }
   lines.push('} catch {')
   // Roll back whatever already changed so a failed apply never leaves a half state without a backup.
-  ;(t.reg ?? []).forEach((op, i) => {
+  lastFirst(t.reg).forEach(([op, i]) => {
     lines.push(`  if ($st.reg.Count -gt ${i}) { try { Restore-Reg ${psq(op.path)} ${psq(op.name)} $st.reg[${i}] } catch {} }`)
   })
   ;(t.services ?? []).forEach((s, i) => {
@@ -94,7 +97,7 @@ export function compileApply(t: TweakDef): string {
 
 export function compileRevert(t: TweakDef, backup: Backup | undefined): string {
   const lines: string[] = [`$S = ${backup ? psq({ reg: backup.reg ?? [], svc: backup.svc ?? [], script: backup.script ?? null }) : '$null'}`]
-  ;(t.reg ?? []).forEach((op, i) => {
+  lastFirst(t.reg).forEach(([op, i]) => {
     const fallback = op.def === undefined ? `Remove-Reg ${psq(op.path)} ${psq(op.name)}` : `Write-Reg ${psq(op.path)} ${psq(op.name)} ${psq(op.kind)} ${psq(op.def)}`
     lines.push(`if ($null -ne $S -and @($S.reg).Count -gt ${i}) { Restore-Reg ${psq(op.path)} ${psq(op.name)} @($S.reg)[${i}] } else { ${fallback} }`)
     // The saved value can be the tuned one (it was already set when the backup was taken). Off still has to mean off.

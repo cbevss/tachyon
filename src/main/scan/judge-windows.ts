@@ -296,7 +296,8 @@ export function judgeWindows(o: WindowsRaw, ctx: JudgeContext, wifi: boolean, th
   const dead = arr(o.dead)
   w.looked(dead.length + arr(o.tasks).length + 6)
   if (dead.length) w.info('dead:services', `${plural(dead.length, 'service')} start${dead.length === 1 ? 's' : ''} with Windows but ${dead.length === 1 ? 'its file is' : 'their files are'} gone`, 'The program was removed but its entry stayed. Windows tries and fails to start it every time, which slows startup and fills the logs.', { rare: true, evidence: dead.map((d) => `${d.title && !d.title.startsWith('@') ? d.title : d.name}: ${d.file} is missing`), ...repair('Switch them off', dead.map((d) => ({ do: 'service', name: d.name, start: 4 }))) })
-  const tasks = arr(o.tasks)
+  // Windows keeps some tasks of its own whose program it no longer has. They are not leftovers, and one looks after Secure Boot.
+  const tasks = arr(o.tasks).filter((t) => !/^\\Microsoft\\Windows\\/i.test(t.path))
   if (tasks.length) w.info('dead:tasks', `${plural(tasks.length, 'scheduled task')} point${tasks.length === 1 ? 's' : ''} to ${tasks.length === 1 ? 'a program that is' : 'programs that are'} gone`, 'They run on a schedule and fail every time.', { rare: true, evidence: tasks.map((t) => `${t.path}${t.name}: ${t.file} is missing`), ...repair('Switch them off', tasks.map((t) => ({ do: 'task', path: t.path, name: t.name }))) })
 
   for (const d of arr(o.debuggers)) {
@@ -373,9 +374,9 @@ export function judgeWindows(o: WindowsRaw, ctx: JudgeContext, wifi: boolean, th
   if (o.path) {
     w.looked(o.path.raw.split(';').length)
     const key = 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'
-    if (!o.path.system32) w.warn('path:system32', 'Windows tools are missing from the search path', 'The Path variable no longer lists the System32 folder, so installers and scripts cannot find basic Windows commands.', { urgent: true, evidence: [o.path.raw.slice(0, 300)], ...repair('Add it back', [{ do: 'reg', wants: [{ path: key, name: 'Path', kind: 'ExpandString', value: `%SystemRoot%\\system32;%SystemRoot%;%SystemRoot%\\System32\\Wbem;${o.path.raw}` }] }], { restart: true }) })
+    if (!o.path.system32) w.warn('path:system32', 'Windows tools are missing from the search path', 'The Path variable no longer lists the System32 folder, so installers and scripts cannot find basic Windows commands.', { urgent: true, evidence: [o.path.raw.slice(0, 300)], ...repair('Add it back', [{ do: 'path', key, remove: [], add: ['%SystemRoot%\\system32', '%SystemRoot%', '%SystemRoot%\\System32\\Wbem'] }], { restart: true }) })
     const miss = arr(o.path.missing)
-    if (miss.length) w.info('path:missing', `Windows searches ${plural(miss.length, 'folder')} that ${miss.length === 1 ? 'is' : 'are'} gone`, 'Removed programs left their folders in the Path variable. Windows looks there every time it searches for a program.', { rare: true, evidence: miss, ...repair('Clean it up', [{ do: 'reg', wants: [{ path: key, name: 'Path', kind: 'ExpandString', value: o.path.raw.split(';').filter((x) => !miss.includes(x)).join(';') }] }]) })
+    if (miss.length) w.info('path:missing', `Windows searches ${plural(miss.length, 'folder')} that ${miss.length === 1 ? 'is' : 'are'} gone`, 'Removed programs left their folders in the Path variable. Windows looks there every time it searches for a program.', { rare: true, evidence: miss, ...repair('Clean it up', [{ do: 'path', key, remove: miss, add: [] }]) })
   }
   if (!w.items.some((i) => i.status === 'warn')) w.ok('windows:core', 'Every service games rely on can run', `${Object.values(o.services ?? {}).filter((v) => v >= 0).length} core services checked; no leftovers block a program from starting.`)
   return merge(w, p, g, dv, n)

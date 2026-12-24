@@ -81,6 +81,19 @@ describe('checkup', () => {
     expect(k.fix).toEqual({ kind: 'tweaks', label: 'Turn them on', ids: ['power.plan', 'graphics.hags'] })
   })
 
+  it('does not call Game Mode off or recording on when Windows has them right by itself', () => {
+    const states = { ...allOn, 'latency.gamemode': 'off' as const, 'graphics.gamedvr': 'off' as const }
+    const key = (over: Partial<CheckupFacts>): unknown => evaluate({ ...healthy, ...over }, states, desktop, NOW).find((i) => i.id === 'tweaks:key')
+    expect(key({ gameModeOff: false, recording: false })).toMatchObject({ status: 'ok' })
+    expect(key({ gameModeOff: true, recording: false })).toMatchObject({ status: 'warn', fix: { ids: ['latency.gamemode'] } })
+    expect(key({ gameModeOff: false, recording: true })).toMatchObject({ status: 'warn', fix: { ids: ['graphics.gamedvr'] } })
+  })
+
+  it('does not credit a memory profile on a laptop', () => {
+    const f = { ...healthy, memory: [{ configured: 4800, rated: 4800, type: 34, capacityGb: 8 }, { configured: 4800, rated: 4800, type: 34, capacityGb: 8 }] }
+    expect(evaluate(f, allOn, { isLaptop: true }, NOW).find((i) => i.id === 'memory:xmp')!.detail).not.toMatch(/profile is on|above the default/)
+  })
+
   it('covers storage, restarts, Wi-Fi and Memory Integrity', () => {
     const f: CheckupFacts = { ...healthy, systemDiskType: 'HDD', systemFreeGb: 12, rebootPending: true, connection: WIFI, hvci: true, startupEnabled: 20 }
     const items = evaluate(f, allOn, desktop, NOW)

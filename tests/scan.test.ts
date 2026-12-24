@@ -109,6 +109,10 @@ describe('hardware', () => {
     const amd = dev({ ...NV, id: 'PCI\\VEN_1002&DEV_7590\\1', name: 'AMD Radeon RX 9060 XT', parent: 'PCI\\VEN_1002&DEV_1479\\2', cw: 4, mw: 16 })
     expect(bad(judgeHardware(hardware({ devices: [amd], screens: [] }), c))).toEqual([])
   })
+  it('does not call fewer lanes a full connection on a laptop', () => {
+    const r = judgeHardware(hardware({ laptop: true, devices: [dev({ ...NV, cw: 8 })] }), c)
+    expect(get(r, `gpu:link:${NV.id}`)).toMatchObject({ status: 'ok', title: `${NV.name} is connected with 8 lanes` })
+  })
   it('spots a device on a shared interrupt line', () => {
     const r = judgeHardware(hardware({ devices: [dev({ ...NV, irq: '16' }), dev({ id: 'PCI\\SND', name: 'Audio', irq: '16' })] }), c)
     expect(get(r, `irq:${NV.id}`)).toMatchObject({ rare: true, fix: { kind: 'tweaks', ids: ['graphics.msi'] } })
@@ -227,9 +231,15 @@ describe('Windows', () => {
     const hosts = ['0.0.0.0 ads.example.com', '0.0.0.0 login.live.com # telemetry', '192.168.1.5 steampowered.com']
     expect(get(W.judgeWindows(windows({ hosts, hostsLines: 3 }), ctx(), false, 16), 'hosts:games').repair).toEqual([{ do: 'hosts', lines: ['0.0.0.0 login.live.com # telemetry'] }])
   })
+  it('leaves the scheduled tasks of Windows itself alone', () => {
+    const own = { path: '\\Microsoft\\Windows\\PI\\', name: 'SecureBootEncodeUEFI', file: 'C:\\WINDOWS\\system32\\SecureBootEncodeUEFI.exe' }
+    const left = { path: '\\', name: 'Old updater', file: 'C:\\Gone\\update.exe' }
+    expect(bad(W.judgeWindows(windows({ tasks: [own] }), ctx(), false, 16))).toEqual([])
+    expect(get(W.judgeWindows(windows({ tasks: [own, left] }), ctx(), false, 16), 'dead:tasks').repair).toEqual([{ do: 'task', path: '\\', name: 'Old updater' }])
+  })
   it('cleans Path without touching the entries that work', () => {
     const r = W.judgeWindows(windows({ path: { raw: '%SystemRoot%\\system32;C:\\Gone;C:\\Tools', missing: ['C:\\Gone'], system32: true } }), ctx(), false, 16)
-    expect(get(r, 'path:missing').repair).toMatchObject([{ do: 'reg', wants: [{ kind: 'ExpandString', value: '%SystemRoot%\\system32;C:\\Tools' }] }])
+    expect(get(r, 'path:missing').repair).toMatchObject([{ do: 'path', remove: ['C:\\Gone'], add: [] }])
   })
   it('reads antivirus states', () => {
     const av = (...s: number[]): string[] => bad(W.judgeSystem(system({ antivirus: s.map((state, i) => ({ name: `AV${i}`, state })) }), ctx()))
@@ -271,8 +281,17 @@ describe('timed tests', () => {
   it('names the driver behind a long delay', () => {
     const t = { lines: ['sum\t10.0\t90000\t0', 'mod\t\\SystemRoot\\System32\\drivers\\ndis.sys\t9000\t1800.0\t90000\t0\t0\t0\t4\t2'], info: {} }
     const r = judgeTrace(t, c)
-    expect(get(r, 'latency:driver')).toMatchObject({ status: 'warn', title: 'ndis.sys held up the whole PC for 1.8 ms' })
+    expect(get(r, 'latency:driver')).toMatchObject({ status: 'warn', title: 'ndis.sys held up a processor core for 1.8 ms' })
     expect(r.measures[0]).toMatchObject({ id: 'dpc', value: '1.8 ms', status: 'warn' })
+    // The page promises that slow numbers are not held against a PC that something else kept busy.
+    const busy = judgeTrace(t, c, 'blender')
+    expect(get(busy, 'latency:driver').status).toBe('info')
+    expect(busy.measures[0].status).toBe('info')
+  })
+  it('says how often drivers really step in', () => {
+    const cpus = Array.from({ length: 8 }, (_, i) => `cpu\t${i}\t${i ? 5000 : 400000}\t0`)
+    const r = judgeTrace({ lines: ['sum\t10.0\t17000\t0', 'mod\t\\SystemRoot\\System32\\drivers\\dxgkrnl.sys\t9000\t80.0\t90000\t8000\t0\t0\t0\t0', ...cpus], info: {} }, c)
+    expect(get(r, 'latency:onecore').detail).toContain('about 1,700 times a second')
   })
   it('treats wrong answers as urgent even on a busy PC, and slow ones only on a quiet one', () => {
     const lines = Array.from({ length: 16 }, (_, i) => `${i}\t1000\t${i === 5 ? 2 : 0}\t4\t${i === 3 ? 9000 : 200}\t600`)

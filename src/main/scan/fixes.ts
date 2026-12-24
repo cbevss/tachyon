@@ -73,6 +73,12 @@ export function stepScript(s: RepairStep): string {
         Start-Sleep -Seconds 2; $p = (Get-PnpDevice -InstanceId ${psq(s.id)} -ErrorAction SilentlyContinue); if ($p -and "$($p.Status)" -ne 'OK') { throw 'The device was restarted but still reports the same problem' }; return @{ done = $true }`
     case 'scandisk':
       return `$r = "$(Repair-Volume -DriveLetter ${psq(s.letter)} -Scan -ErrorAction Stop)"; if ($r -match 'Errors|Spot') { $r = "$(Repair-Volume -DriveLetter ${psq(s.letter)} -SpotFix -ErrorAction Stop)" }; return @{ result = $r }`
+    case 'path':
+      return `$r = Read-Reg ${psq(s.key)} 'Path'; if (-not $r.exists) { throw 'Windows has no Path variable here' }
+        $add = @(${psq(s.add)}); $drop = @(${psq(s.remove)} | Where-Object { -not (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')))) })
+        $parts = @("$($r.value)" -split ';'); $new = (@($add) + @($parts | Where-Object { $drop -notcontains $_ })) -join ';'
+        Write-Reg ${psq(s.key)} 'Path' $(if ($add.Count) { 'ExpandString' } else { $r.kind }) $new
+        return @{ kind = $r.kind; before = "$($r.value)"; after = $new; gone = @($parts | Where-Object { $drop -contains $_ }) }`
   }
 }
 
@@ -101,6 +107,12 @@ export function undoScript(s: RepairStep): string | null {
     case 'pagefile':
       return String.raw`$cs = Get-CimInstance Win32_ComputerSystem; if ([bool]$cs.AutomaticManagedPagefile -ne [bool]$State.auto) { Set-CimInstance -InputObject $cs -Property @{ AutomaticManagedPagefile = [bool]$State.auto } -ErrorAction Stop }
         Restore-Reg 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management' 'PagingFiles' $State.files`
+    case 'path':
+      return `$r = Read-Reg ${psq(s.key)} 'Path'
+        if ("$($r.value)" -ceq "$($State.after)") { Write-Reg ${psq(s.key)} 'Path' $State.kind $State.before; return }
+        # Something else changed Path since, such as an installer: only take back what this repair did.
+        $add = @(${psq(s.add)}); $parts = @("$($r.value)" -split ';' | Where-Object { $add -notcontains $_ }); foreach ($g in @($State.gone)) { if ($g -and $parts -notcontains $g) { $parts += $g } }
+        Write-Reg ${psq(s.key)} 'Path' $(if ($r.exists) { $r.kind } else { $State.kind }) ($parts -join ';')`
     default:
       return null
   }

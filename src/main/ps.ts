@@ -71,10 +71,16 @@ class Host {
     const p = spawn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', hostScriptPath()], {
       windowsHide: true
     })
+    // A process that was stopped reports its end a moment later, when a new one may already have taken over.
+    // Only the current one may touch the script that is running.
+    this.buf = ''
     p.stdout.setEncoding('utf8')
-    p.stdout.on('data', (d: string) => this.onData(d))
+    p.stdout.on('data', (d: string) => {
+      if (this.proc === p) this.onData(d)
+    })
     p.stderr.on('data', () => {})
     p.on('exit', () => {
+      if (this.proc !== p) return
       this.proc = null
       if (this.current) this.finish(new PsError('PowerShell host exited unexpectedly'))
     })

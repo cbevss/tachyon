@@ -19,8 +19,10 @@ export type RepairStep =
   | { do: 'counters' }
   | { do: 'device'; id: string }
   | { do: 'scandisk'; letter: string }
+  /** Takes entries out of a Path variable or puts them in front, whatever else has changed in it since the scan. */
+  | { do: 'path'; key: string; remove: string[]; add: string[] }
 
-export const UNDOABLE: RepairStep['do'][] = ['reg', 'service', 'bcd', 'task', 'hosts', 'power', 'autotuning', 'rss', 'mtu', 'pagefile']
+export const UNDOABLE: RepairStep['do'][] = ['reg', 'service', 'bcd', 'task', 'hosts', 'power', 'autotuning', 'rss', 'mtu', 'pagefile', 'path']
 
 export interface Finding extends CheckItem {
   repair?: RepairStep[]

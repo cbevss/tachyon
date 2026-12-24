@@ -199,7 +199,8 @@ export function judgeHardware(h: HardwareRaw, ctx: JudgeContext): { items: Findi
         rare: true, evidence: [`PCI Express x${d.curWidth} now, x${d.maxWidth} supported by the card`],
         steps: ['Check that the card is in the top slot, the one closest to the processor.', 'Take it out, look for dust on the gold contacts, and push it in until the latch clicks.', 'If you use a riser cable, try without it.', 'Look in the motherboard manual: an M.2 drive in certain slots takes lanes from the graphics card.']
       })
-    } else g.ok(`gpu:link:${d.id}`, `${d.name} has its full connection`, `PCI Express x${d.curWidth} out of x${d.maxWidth}.`)
+    } else if (h.laptop && d.curWidth > 0 && d.curWidth < d.maxWidth) g.ok(`gpu:link:${d.id}`, `${d.name} is connected with ${d.curWidth} lanes`, `The chip could use ${d.maxWidth}, but laptops are often built with fewer. That is normal and costs little.`)
+    else g.ok(`gpu:link:${d.id}`, `${d.name} has its full connection`, `PCI Express x${d.curWidth} out of x${d.maxWidth}.`)
   }
 
   /* Screens */

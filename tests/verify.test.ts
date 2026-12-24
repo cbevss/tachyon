@@ -87,7 +87,7 @@ describe('generated PowerShell', () => {
     const steps: RepairStep[] = [
       { do: 'reg', wants: [{ path: 'HKLM\\X', name: nasty, kind: 'String', value: null }] }, { do: 'service', name: "It's", start: 4 }, { do: 'bcd', name: 'numproc' }, { do: 'bcd', name: 'debug' }, { do: 'task', path: '\\', name: nasty },
       { do: 'hosts', lines: ["0.0.0.0 it's.example $x"] }, { do: 'power', sub: 'a', setting: 'b', value: 100 }, { do: 'autotuning' }, { do: 'rss' }, { do: 'mtu', adapter: "Tom's cable", value: 1492 }, { do: 'pagefile' }, { do: 'time' }, { do: 'wmi' }, { do: 'counters' },
-      { do: 'device', id: 'PCI\\VEN_1&DEV_2\\3&4' }, { do: 'scandisk', letter: 'C' }
+      { do: 'device', id: 'PCI\\VEN_1&DEV_2\\3&4' }, { do: 'scandisk', letter: 'C' }, { do: 'path', key: 'HKLM\\X', remove: [nasty], add: ['%SystemRoot%'] }
     ]
     for (const s of steps) {
       scripts.push({ name: `repair ${s.do}`, code: stepScript(s) })

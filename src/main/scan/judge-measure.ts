@@ -25,7 +25,7 @@ export interface TraceRaw {
   info: Record<string, string>
 }
 
-export function judgeTrace(t: TraceRaw, ctx: JudgeContext): Out {
+export function judgeTrace(t: TraceRaw, ctx: JudgeContext, busy: string | null = null): Out {
   const s = new Judge(ctx, 'stability')
   const rows = arr(t.lines).map((l) => l.split('\t'))
   const sum = rows.find((r) => r[0] === 'sum')
@@ -50,8 +50,8 @@ export function judgeTrace(t: TraceRaw, ctx: JudgeContext): Out {
   if (slow.length) {
     const m = slow[0]
     const k = known(m.file)
-    const bad = max >= 1000
-    s[bad ? 'warn' : 'info']('latency:driver', `${m.file} held up the whole PC for ${max >= 1000 ? `${(max / 1000).toFixed(1)} ms` : `${Math.round(max)} µs`}`, `${k ? `This is ${k[0]}. ` : m.what ? `This is ${m.what}${m.company ? ` from ${m.company}` : ''}. ` : ''}While a driver does this, the core it is on can do nothing else: no game, no sound, no mouse. Frame rate counters do not show it, but you feel it as a hitch or hear it as a click.`, {
+    const bad = max >= 1000 && !busy
+    s[bad ? 'warn' : 'info']('latency:driver', `${m.file} held up a processor core for ${max >= 1000 ? `${(max / 1000).toFixed(1)} ms` : `${Math.round(max)} µs`}`, `${k ? `This is ${k[0]}. ` : m.what ? `This is ${m.what}${m.company ? ` from ${m.company}` : ''}. ` : ''}While a driver does this, the core it is on can do nothing else: no game, no sound, no mouse. Frame rate counters do not show it, but you feel it as a hitch or hear it as a click.`, {
       rare: true, evidence: top, steps: k ? [k[1], 'Scan again to see whether it helped.'] : ['Update or remove the program this driver belongs to, then scan again.']
     })
   } else s.ok('latency:driver', 'No driver holds up the PC', `Every driver in Windows was timed for ${Math.round(secs)} seconds. The slowest single call took ${Math.round(max)} µs, by ${worst[0].file}.`, { evidence: top })
@@ -61,13 +61,13 @@ export function judgeTrace(t: TraceRaw, ctx: JudgeContext): Out {
   const share = total / secs / 10_000
   const busiest = [...cpus].sort((a, b) => b.us - a.us)[0]
   if (busiest && cpus.length > 4 && busiest.us / total > 0.7 && busiest.us / secs / 10_000 > 3) {
-    s.info('latency:onecore', `Core ${busiest.i} does nearly all the driver work`, 'Interrupts from your devices all land on one core. If a game\'s main thread ends up there, it is interrupted thousands of times a second.', { rare: true, evidence: cpus.filter((c) => c.us > 0).sort((a, b) => b.us - a.us).slice(0, 6).map((c) => `Core ${c.i}: ${(c.us / secs / 10_000).toFixed(1)}% spent on drivers`) })
+    s.info('latency:onecore', `Core ${busiest.i} does nearly all the driver work`, `Interrupts from your devices nearly all land on one core. Drivers step in about ${Math.round(mods.reduce((a, m) => a + m.dpcN + m.isrN, 0) / secs).toLocaleString('en-US')} times a second here, and a game's main thread on that core has to wait each time.`, { rare: true, evidence: cpus.filter((c) => c.us > 0).sort((a, b) => b.us - a.us).slice(0, 6).map((c) => `Core ${c.i}: ${(c.us / secs / 10_000).toFixed(1)}% spent on drivers`) })
   }
   return {
     items: s.items, checks: s.checks,
     measures: [
-      { id: 'dpc', label: 'Longest driver delay', value: max >= 1000 ? `${(max / 1000).toFixed(1)} ms` : `${Math.round(max)} µs`, normal: 'under 500 µs', status: max >= 1000 ? 'warn' : max >= 500 ? 'info' : 'ok' },
-      { id: 'dpcshare', label: 'Time spent on drivers', value: `${share.toFixed(1)}% of a core`, normal: 'under 10% while idle', status: share > 25 ? 'warn' : share > 10 ? 'info' : 'ok' }
+      { id: 'dpc', label: 'Longest driver delay', value: max >= 1000 ? `${(max / 1000).toFixed(1)} ms` : `${Math.round(max)} µs`, normal: 'under 500 µs', status: max >= 1000 && !busy ? 'warn' : max >= 500 ? 'info' : 'ok' },
+      { id: 'dpcshare', label: 'Time spent on drivers', value: `${share.toFixed(1)}% of a core`, normal: 'under 10% while idle', status: share > 25 && !busy ? 'warn' : share > 10 ? 'info' : 'ok' }
     ]
   }
 }

@@ -594,6 +594,10 @@ export interface CheckupFacts {
   connection: ConnectionInfo
   controllers: ControllerFact[]
   startupEnabled: number
+  /** Switched off by hand; Windows has it on by default. */
+  gameModeOff?: boolean
+  /** Game Bar keeps recording in the background; Windows has this off by default. */
+  recording?: boolean
   uptimeDays: number
   /** Processes another tool pinned to high (3) or realtime (4) CPU priority. */
   forcedPriority?: { exe: string; cls: number }[]

@@ -174,7 +174,7 @@ export async function runScan(o: ScanInput): Promise<Omit<ScanReport, 'items'> &
         done++
       }
       const ssd = !storage || !Array.isArray(storage.disks) || !storage.disks.length || storage.disks.some((d) => d.id === storage.volumes?.find?.((v) => v.letter === 'C')?.disk && (d.media === 'SSD' || d.bus === 'NVMe'))
-      await measure('Driver delays', 'Timing every driver', o.sys.isAdmin ? P.traceScript(10_000) : null, 'Needs administrator rights', (r: TraceRaw) => judgeTrace(r, ctx))
+      await measure('Driver delays', 'Timing every driver', o.sys.isAdmin ? P.traceScript(10_000) : null, 'Needs administrator rights', (r: TraceRaw) => judgeTrace(r, ctx, busy))
       await measure('Processor cores', 'Testing each core', P.CORES, '', (r: { lines: string[] }) => judgeCores(r.lines, ctx, busy))
       await measure('Memory', 'Testing memory', P.MEMORY, '', (r: { line: string }) => judgeMemory(r.line, ctx, hw?.memory ?? [], busy))
       await measure('Drive speed', 'Timing the drive', storage?.testFile ? P.driveScript(storage.testFile) : null, 'Found no file suitable for the test', (r: { line: string }) => judgeDrive(r.line, ctx, ssd, busy))

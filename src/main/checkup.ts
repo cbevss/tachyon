@@ -208,6 +208,9 @@ return @{
   rebootPending = [bool]$reboot; connection = $conn; controllers = $controllers; startupEnabled = 0
   uptimeDays = [math]::Round(((Get-Date) - $os.LastBootUpTime).TotalDays, 1)
   forcedPriority = $forced
+  # Windows has Game Mode on and background recording off until someone changes them.
+  gameModeOff = [bool](Test-RegEq 'HKCU\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 0)
+  recording = [bool]((Test-RegEq 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled' 1) -and -not (Test-RegEq 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'AppCaptureEnabled' 0))
 }`
 
 export function setRefreshScript(device: string, hz: number): string {
@@ -304,7 +307,7 @@ export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sy
         detail: `Most gaming DDR${ddr} kits are rated faster (often ${ddr === 5 ? '6000' : '3200 or 3600'}), but run at the default until you turn on ${ddr === 5 ? 'XMP or EXPO' : 'XMP (or DOCP on ASUS boards)'} in the BIOS. Check the speed on your RAM's box or label. In CPU-bound games this is often worth 10% or more.`
       })
     } else if (speed > 0) {
-      out.push({ id: 'memory:xmp', title: `Memory runs at ${speed} MT/s`, status: 'ok', detail: ddr ? `DDR${ddr}, above the default speed, so its rated profile is on.` : 'Speed reported by Windows.' })
+      out.push({ id: 'memory:xmp', title: `Memory runs at ${speed} MT/s`, status: 'ok', detail: ddr && sys.isLaptop ? `DDR${ddr}. On a laptop the maker sets this speed.` : ddr ? `DDR${ddr}, above the default speed, so its rated profile is on.` : 'Speed reported by Windows.' })
     }
     if (mem.length === 1 && !sys.isLaptop) {
       out.push({
@@ -491,7 +494,8 @@ export function evaluate(f: CheckupFacts, tweaks: Record<string, TweakState>, sy
     { id: 'latency.gamemode', title: 'Windows Game Mode', detail: 'Stops Windows Update and driver installs from running during games.' },
     { id: 'graphics.gamedvr', title: 'Background recording', detail: 'Game Bar records the last minutes of gameplay in the background unless this is off.' }
   ]
-  const missing = key.filter((k) => !on(k.id))
+  const fine = (id: string): boolean => (id === 'latency.gamemode' && f.gameModeOff === false) || (id === 'graphics.gamedvr' && f.recording === false)
+  const missing = key.filter((k) => !on(k.id) && !fine(k.id))
   if (missing.length) {
     out.push({
       id: 'tweaks:key',

@@ -10,11 +10,24 @@ function Get-RootKey([string]$hive) {
   }
 }
 
-# Returns @{ exists; kind; value } for a registry value. Binary values are hex strings.
+# The highest part of a path that does not exist yet: writing there creates everything from it downwards.
+function Get-MissingKey([string]$hive, [string]$sub) {
+  $missing = $sub
+  while (($i = $missing.LastIndexOf('\')) -gt 0) {
+    $up = $missing.Substring(0, $i)
+    try { $key = (Get-RootKey $hive).OpenSubKey($up, $false) } catch { break }
+    if ($null -ne $key) { $key.Close(); break }
+    $missing = $up
+  }
+  return "$hive\$missing"
+}
+
+# Returns @{ exists; kind; value } for a registry value. Binary values are hex strings. When the whole key is
+# missing, made says from where on it would have to be created, so an undo can take it away again.
 function Read-Reg([string]$path, [string]$name) {
   $hive, $sub = $path -split '\\', 2
   $key = (Get-RootKey $hive).OpenSubKey($sub, $false)
-  if ($null -eq $key) { return @{ exists = $false } }
+  if ($null -eq $key) { return @{ exists = $false; made = (Get-MissingKey $hive $sub) } }
   try {
     if ($key.GetValueNames() -notcontains $name) { return @{ exists = $false } }
     $kind = $key.GetValueKind($name).ToString()
@@ -58,8 +71,31 @@ function Remove-Reg([string]$path, [string]$name) {
   try { $key.DeleteValue($name, $false) } finally { $key.Close() }
 }
 
+# Takes away the keys a change created, from $path up to $top, as long as nothing is stored in them.
+function Remove-EmptyKeys([string]$path, [string]$top) {
+  $hive, $sub = $path -split '\\', 2
+  $root = Get-RootKey $hive
+  while ("$hive\$sub" -eq $top -or "$hive\$sub".StartsWith("$top\", [StringComparison]::OrdinalIgnoreCase)) {
+    $key = $root.OpenSubKey($sub, $false)
+    if ($null -ne $key) {
+      $used = $key.ValueCount + $key.SubKeyCount
+      $key.Close()
+      if ($used) { return }
+      $root.DeleteSubKey($sub, $false)
+    }
+    $i = $sub.LastIndexOf('\')
+    if ($i -le 0) { return }
+    $sub = $sub.Substring(0, $i)
+  }
+}
+
+# Undoing several values goes from the last to the first: the first one knows which keys had to be created.
 function Restore-Reg([string]$path, [string]$name, $saved) {
-  if ($null -eq $saved -or -not $saved.exists) { Remove-Reg $path $name }
+  if ($null -eq $saved -or -not $saved.exists) {
+    Remove-Reg $path $name
+    # An empty key does nothing, so failing to remove one is no reason to call the undo failed.
+    if ($saved.made) { try { Remove-EmptyKeys $path $saved.made } catch {} }
+  }
   else { Write-Reg $path $name $saved.kind $saved.value }
 }
 
@@ -111,7 +147,8 @@ function Set-RegWants($wants) {
 }
 function Restore-RegWants($state) {
   if ($null -eq $state) { return }
-  foreach ($i in @($state.items)) { Restore-Reg $i.path $i.name $i.prev }
+  $items = @($state.items)
+  for ($n = $items.Count - 1; $n -ge 0; $n--) { Restore-Reg $items[$n].path $items[$n].name $items[$n].prev }
 }
 # The switch Task Manager's Startup tab flips, for an app that registered itself under Run. Nothing when it has not.
 function Get-StartupWant([string]$name) {
