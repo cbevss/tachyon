@@ -479,7 +479,7 @@ export function judgePower(o: PowerRaw, ctx: JudgeContext): Out {
 export interface StorageRaw {
   admin: boolean
   disks: { id: string; name: string; media: string; bus: string; health: string; gb: number; wear?: number | null; temp?: number | null; badReads?: number | null; badWrites?: number | null; hours?: number | null }[]
-  volumes: { letter: string; disk: string; fs: string; health: string; aligned: boolean; freeGb: number; sizeGb: number; dirty: boolean }[]
+  volumes: { letter: string; disk: string; fs: string; health: string; aligned: boolean; freeGb: number; sizeGb: number; dirty: boolean; system: boolean; damaged: boolean }[]
   games: { name: string; dir: string; letter: string; compressed: boolean; cloud: boolean }[]
   pagefile: { auto: boolean; files: { file: string; mb: number; peak: number }[]; limitGb: number; freeGb: number; ramGb: number }
   fsFilters: string[]
@@ -502,7 +502,12 @@ export function judgeStorage(o: StorageRaw, ctx: JudgeContext, lastTrim: string 
     else if (d.bus !== 'USB') s.ok(`disk:health:${d.id}`, `${d.name} is healthy`, `${facts.join(', ')}.`)
   }
   for (const v of vols) {
-    if (v.dirty) s.warn(`disk:dirty:${v.letter}`, `Drive ${v.letter}: was not closed properly and needs a check`, 'Windows marked the drive as possibly damaged, usually after a power cut or a crash.', { evidence: [`The file system on ${v.letter}: is marked dirty`], ...repair('Check the drive', [{ do: 'scandisk', letter: v.letter }]) })
+    if (v.dirty || v.damaged) {
+      const evidence = [...(v.damaged ? [`Windows found something in the file system of ${v.letter}: that it wants to repair`] : []), ...(v.dirty ? [`The file system on ${v.letter}: is marked dirty`] : [])]
+      // Windows cannot repair the drive it runs from, except while it starts.
+      if (v.system) s.warn(`disk:dirty:${v.letter}`, `Windows wants to check drive ${v.letter}: at the next start`, 'It found something in the file system that it cannot put right while it is running from that drive. It does that by itself during a restart, which can take a few minutes longer. One small finding is common and does not mean the drive is failing.', { evidence, fix: { kind: 'restart', label: 'Restart now' }, steps: ['Save your work and restart the PC. Choose Restart, not Shut down.', 'If the start takes longer, let it finish. Do not switch the PC off.', 'Scan again afterwards. If this comes back every time, keep a copy of your files on another drive.'] })
+      else s.warn(`disk:dirty:${v.letter}`, `The file system on drive ${v.letter}: needs a repair`, 'Windows marked the drive as possibly damaged, usually after a power cut, a crash or unplugging it too early. The repair closes everything that is open on this drive.', { evidence, ...repair('Repair the drive', [{ do: 'scandisk', letter: v.letter }]) })
+    }
     if (!v.aligned && ssd(v.disk)) s.info(`disk:align:${v.letter}`, `Drive ${v.letter}: is laid out in a way that slows its SSD`, 'The partition does not start on a boundary the SSD likes, so many reads and writes cost two instead of one. This comes from copying an old hard drive to an SSD. Only making the partition again fixes it.', { rare: true, evidence: [`Partition on disk ${v.disk} is not aligned to 4 KB`] })
   }
   const games = arr(o.games)

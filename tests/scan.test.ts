@@ -61,7 +61,7 @@ const system = (over: Partial<W.SystemRaw> = {}): W.SystemRaw => ({
 const power: W.PowerRaw = { scheme: 'x', values: { max: 100, max1: 100, freq: 0, freq1: 0, boost: 2, cooling: 1 }, overlay: '', thermal: [{ zone: '\\_TZ.THRM', limit: 100, reasons: 0 }] }
 const storage = (over: Partial<W.StorageRaw> = {}): W.StorageRaw => ({
   admin: true, disks: [{ id: '0', name: 'Fast SSD', media: 'SSD', bus: 'NVMe', health: 'Healthy', gb: 2000, wear: 3, temp: 41, badReads: 0, badWrites: 0, hours: 900 }],
-  volumes: [{ letter: 'C', disk: '0', fs: 'NTFS', health: 'Healthy', aligned: true, freeGb: 800, sizeGb: 1900, dirty: false }], games: [], pagefile: { auto: true, files: [{ file: 'C:\\pagefile.sys', mb: 8192, peak: 900 }], limitGb: 39, freeGb: 22, ramGb: 32 }, fsFilters: [], encrypted: [], testFile: '', ...over
+  volumes: [{ letter: 'C', disk: '0', fs: 'NTFS', health: 'Healthy', aligned: true, freeGb: 800, sizeGb: 1900, dirty: false, system: true, damaged: false }], games: [], pagefile: { auto: true, files: [{ file: 'C:\\pagefile.sys', mb: 8192, peak: 900 }], limitGb: 39, freeGb: 22, ramGb: 32 }, fsFilters: [], encrypted: [], testFile: '', ...over
 })
 const network = (over: Partial<W.NetworkRaw> = {}): W.NetworkRaw => ({
   adapters: [{ name: 'Ethernet', what: 'Realtek 2.5GbE', id: 'PCI\\Z', primary: true, physical: true, speed: '2.5 Gbps', full: true, mtu: 1500, date: '', provider: 'Realtek', rx: 900_000, rxBad: 0, rxDrop: 2, tx: 500_000, txBad: 0, txDrop: 0 }],
@@ -259,6 +259,15 @@ describe('drives and network', () => {
   it('reports failing, worn and hot drives', () => {
     const d = (o: Partial<W.StorageRaw['disks'][number]>): string[] => bad(W.judgeStorage(storage({ disks: [{ ...storage().disks[0], ...o }] }), ctx(), '2026-12-22T10:00:00Z'))
     expect([d({ health: 'Warning' }), d({ wear: 91 }), d({ temp: 78 }), d({ badReads: 3 })]).toEqual([['disk:health:0'], ['disk:wear:0'], ['disk:hot:0'], ['disk:errors:0']])
+  })
+  it('repairs a damaged drive itself, but leaves the one Windows runs from to a restart', () => {
+    const v = (o: Partial<W.StorageRaw['volumes'][number]>) => W.judgeStorage(storage({ volumes: [{ ...storage().volumes[0], ...o }] }), ctx(), '2026-12-22T10:00:00Z')
+    for (const o of [{ damaged: true }, { dirty: true }]) {
+      expect(bad(v(o))).toEqual(['disk:dirty:C'])
+      const c = get(v(o), 'disk:dirty:C')
+      expect([c.fix?.kind, c.repair]).toEqual(['restart', undefined])
+      expect(get(v({ ...o, letter: 'E', system: false }), 'disk:dirty:E').repair).toEqual([{ do: 'scandisk', letter: 'E' }])
+    }
   })
   it('sees through the usual network look-alikes', () => {
     const n = (o: Partial<W.NetworkRaw>, on = online): string[] => bad(W.judgeNetwork(network(o), ctx(), on, false))

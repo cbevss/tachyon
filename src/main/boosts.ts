@@ -255,6 +255,7 @@ export const BOOST_TASKS: BoostTask[] = [
         try { $r = "$(Repair-Volume -DriveLetter $v.DriveLetter -Scan -ErrorAction Stop)" } catch { $no += "$($v.DriveLetter):"; continue }
         if ($r -eq 'NoErrorsFound') { $ok += "$($v.DriveLetter):" } else { $bad += "$($v.DriveLetter):" }
       }
+      if ($bad -contains $env:SystemDrive) { throw "Windows found something on $env:SystemDrive that it can only repair while it starts. Restart your PC, then run this again.$(if ($bad.Count -gt 1) { " Errors on other drives too: $(@($bad | Where-Object { $_ -ne $env:SystemDrive }) -join ', '). Checkup can repair those." })" }
       if ($bad.Count) { throw "Errors found on $($bad -join ', '). Run a full scan in Checkup to repair them." }
       if (-not $ok.Count) { throw 'Windows could not check any drive.' }
       return @{ message = "No errors on $($ok -join ', ')$(if ($no.Count) { ". Could not check $($no -join ', ')" })" }`,

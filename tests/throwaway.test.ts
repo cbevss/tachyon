@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ps } from '../src/main/ps'
 import { BOOST_MAP } from '../src/main/boosts'
+import { runRepair } from '../src/main/scan/fixes'
+import { storageScript } from '../src/main/scan/probes'
 import { openPanel } from '../src/main/panels'
 import { PANELS } from '../src/shared/panels'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat } from '../src/main/debloat'
@@ -78,6 +80,53 @@ describe.runIf(allowed && part === 'apps')('removing apps', () => {
       if (back.via === 'local') expect((await installedBloat()).has(a.id)).toBe(true)
     }, 700_000)
   }
+})
+
+describe.runIf(allowed && part?.includes('sys.diskcheck'))('a damaged drive', () => {
+  afterAll(() => ps.dispose())
+
+  // A small drive in a file, with the record of one file on it destroyed.
+  it('is found, repaired, and healthy afterwards', async () => {
+    const file = join(homedir(), 'broken.vhd')
+    const diskpart = (lines: string[]): string => `$f = Join-Path $env:TEMP 'dp.txt'; [IO.File]::WriteAllLines($f, [string[]]@(${lines.map((l) => `'${l}'`).join(', ')})); $r = Invoke-Native 'diskpart.exe' @('/s', $f); if ($r.code -ne 0) { throw "diskpart: $($r.out)" }; Start-Sleep 3; return 1`
+    const volume = async (): Promise<{ damaged: boolean; system: boolean; letter: string }> => {
+      const r = await ps.run<{ volumes: { letter: string; damaged: boolean; system: boolean }[] }>(storageScript([]))
+      return [r.volumes].flat().find((v) => v.letter === 'X')!
+    }
+    const scan = (): Promise<string> => ps.run<string>(`return "$(Repair-Volume -DriveLetter X -Scan -ErrorAction Stop)"`, 300_000)
+    await ps.run(diskpart([`create vdisk file="${file}" maximum=200 type=fixed`, 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=Broken', 'assign letter=X']), 300_000)
+    try {
+      await ps.run(`1..40 | ForEach-Object { [IO.File]::WriteAllText("X:\\file$_.txt", ('x' * 5000)) }; [IO.File]::WriteAllText('X:\\tachyonbroken.txt', ('y' * 5000)); Write-VolumeCache -DriveLetter X; return 1`)
+      expect(await volume()).toMatchObject({ damaged: false, system: false })
+      await ps.run(diskpart([`select vdisk file="${file}"`, 'detach vdisk']), 120_000)
+      const bytes = readFileSync(file)
+      const name = Buffer.from('tachyonbroken.txt', 'utf16le')
+      let hit = 0
+      for (let at = bytes.indexOf(name); at >= 0; at = bytes.indexOf(name, at + 1)) {
+        const start = at - (at % 1024)
+        if (bytes.toString('latin1', start, start + 4) === 'FILE') hit = bytes.fill(0xff, start + 0x14, start + 0x80) && start
+      }
+      expect(hit).toBeGreaterThan(0)
+      writeFileSync(file, bytes)
+      await ps.run(diskpart([`select vdisk file="${file}"`, 'attach vdisk']), 120_000)
+      const found = await scan()
+      const before = await volume()
+      note(`damaged drive: ${found}, ${JSON.stringify(before)}`)
+      expect(found).not.toBe('NoErrorsFound')
+      expect(before.damaged).toBe(true)
+      const boost = await BOOST_MAP.get('sys.diskcheck')!.run()
+      note(`the check says: ${boost.message}`)
+      expect(boost.ok).toBe(false)
+      expect(boost.message).toContain('X:')
+      note(`the repair did: ${JSON.stringify(await runRepair([{ do: 'scandisk', letter: 'X' }]))}`)
+      expect(await scan()).toBe('NoErrorsFound')
+      expect((await volume()).damaged).toBe(false)
+      expect(await ps.run<number>(`return @(Get-ChildItem X:\\file*.txt | Where-Object Length -eq 5000).Count`)).toBe(40)
+      await expect(runRepair([{ do: 'scandisk', letter: process.env.SystemDrive![0] }])).rejects.toThrow('Restart your PC')
+    } finally {
+      await ps.run(diskpart([`select vdisk file="${file}"`, 'detach vdisk']), 120_000).catch(() => undefined)
+    }
+  }, 900_000)
 })
 
 describe.runIf(allowed && part?.startsWith('task:'))('maintenance', () => {

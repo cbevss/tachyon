@@ -239,7 +239,7 @@ foreach ($d in $pd) {
 }
 foreach ($p in @(Get-Partition -ErrorAction SilentlyContinue | Where-Object { $_.DriveLetter })) {
   $l = "$($p.DriveLetter)"; $v = Get-Volume -DriveLetter $l -ErrorAction SilentlyContinue; if (-not $v) { continue }
-  $e = @{ letter = $l; disk = "$($p.DiskNumber)"; fs = "$($v.FileSystemType)"; health = "$($v.HealthStatus)"; aligned = ([int64]$p.Offset % 4096 -eq 0); freeGb = [math]::Round([int64]$v.SizeRemaining / 1GB, 1); sizeGb = [math]::Round([int64]$v.Size / 1GB, 1); dirty = $false }
+  $e = @{ letter = $l; disk = "$($p.DiskNumber)"; fs = "$($v.FileSystemType)"; health = "$($v.HealthStatus)"; aligned = ([int64]$p.Offset % 4096 -eq 0); freeGb = [math]::Round([int64]$v.SizeRemaining / 1GB, 1); sizeGb = [math]::Round([int64]$v.Size / 1GB, 1); dirty = $false; system = ("$($l):" -eq $env:SystemDrive); damaged = (@(1, 2) -contains [int]$v.CimInstanceProperties['HealthStatus'].Value) }
   if ($o.admin -and $e.fs -eq 'NTFS') { try { $e.dirty = [bool](Get-CimInstance Win32_Volume -Filter "DriveLetter='$($l):'" -ErrorAction Stop).DirtyBitSet } catch {} }
   $o.volumes += $e
 }
