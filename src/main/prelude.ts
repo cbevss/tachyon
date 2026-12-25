@@ -520,9 +520,12 @@ function Test-Features([string[]]$names, [bool]$on) {
   return ($here.Count -gt 0 -and @($here | Where-Object { [bool]$l[$_] -ne $on }).Count -eq 0)
 }
 # Recall is not in that list. The package it belongs to notes 1 for on, 0 for off and 65536 for taken out.
+# While a restart is pending that note is behind, so then Windows is asked itself, which needs administrator rights.
 # Returns nothing when this Windows has no Recall.
 function Get-RecallState {
-  $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages')
+  $cbs = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing')
+  if ($null -eq $cbs) { return }
+  $k = $cbs.OpenSubKey('Packages')
   if ($null -eq $k) { return }
   $found = @(foreach ($n in $k.GetSubKeyNames()) {
     if ($n -notlike 'UserExperience-Recall-Package~*') { continue }
@@ -533,8 +536,8 @@ function Get-RecallState {
   })
   if ($found.Count -eq 0) { return }
   $value = ($found | Sort-Object { $_.version } | Select-Object -Last 1).value
-  if ($value -eq 1) { return $true }
-  if ($value -eq 0 -or $value -eq 65536) { return $false }
+  $clear = $value -eq 1 -or $value -eq 0 -or $value -eq 65536
+  if ($clear -and ($null -eq $cbs.OpenSubKey('RebootPending') -or -not (Test-Admin))) { return ($value -eq 1) }
   return ("$((Get-WindowsOptionalFeature -Online -FeatureName Recall -ErrorAction Stop).State)" -match '^Enable')
 }
 function Set-OneFeature([string]$name, [bool]$on, [bool]$forGood) {

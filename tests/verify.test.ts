@@ -187,6 +187,8 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
         expect(reverted.error, `${t.id} revert`).toBeUndefined()
         // Off has to mean off. The only changes allowed to stay on are the ones Windows has on by itself.
         if (reverted.state === 'applied') expect(reverted.native, `${t.id} still on after revert`).toBe(true)
+        // Windows never puts a feature back by itself: on means the revert did nothing, or was not noticed.
+        if (t.timeout) expect(reverted.state, `${t.id} after revert: ${await parts(t)}`).toBe('off')
         results.push(`${t.id}: ${before} -> revert ${reverted.state}${reverted.native ? ' (on in Windows by default)' : ''}`)
         const applied = await engine.apply(t.id)
         expect(applied.error, `${t.id} apply`).toBeUndefined()
