@@ -183,7 +183,9 @@ describe('Windows features', () => {
 describe('lists that belong together', () => {
   it('every Windows tool in Settings can be opened, and nothing else', async () => {
     expect(PANELS.map((p) => p.id).sort()).toEqual(Object.keys(PANEL_COMMANDS).sort())
-    if (process.platform === 'win32') for (const [id, [exe]] of Object.entries(PANEL_COMMANDS)) expect(existsSync(exe), `${id}: ${exe}`).toBe(true)
+    // Windows Server, which GitHub builds on, comes without System Restore.
+    const server = existsSync(join(process.env.SystemRoot ?? '', 'System32', 'ServerManager.exe'))
+    if (process.platform === 'win32') for (const [id, [exe]] of Object.entries(PANEL_COMMANDS)) if (!(server && id === 'restore')) expect(existsSync(exe), `${id}: ${exe}`).toBe(true)
     for (const bad of ['cmd', '__proto__', 'toString', '']) await expect(openPanel(bad)).rejects.toThrow('Unknown window')
   })
 
