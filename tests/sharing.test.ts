@@ -10,13 +10,13 @@ const PC: SystemInfo = {
   hasBattery: false, oneDriveFolders: false, printers: 0, xboxApp: true, bluetooth: true, virtualMachine: false
 }
 
-function setup(o: { status?: number; typical?: unknown; server?: { url: string; key: string } } = {}) {
+function setup(o: { status?: number; typical?: unknown; server?: { url: string } } = {}) {
   let data: SharingStore = structuredClone(EMPTY_SHARING)
   const env = { on: true, clock: 1_000 * HOUR, status: o.status ?? 200, offline: false }
   const calls: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = []
   const s = new Sharing({
     store: { get: () => data, update: (fn) => (fn(data), data) },
-    server: o.server ?? { url: 'https://example.test', key: 'k' },
+    server: o.server ?? { url: 'https://example.test' },
     enabled: () => env.on,
     version: '9.9.9',
     system: async () => PC,
@@ -140,13 +140,13 @@ describe('sharing anonymous results', () => {
     x.s.noticeAnswered()
     await x.s.tick()
     expect(x.s.typical()).toEqual({ 'clean.temp': 5_500 })
-    expect(x.calls.map((c) => [c.url, c.body])).toEqual([['https://example.test/rest/v1/rpc/typical_times', { disk: 'SSD' }]])
+    expect(x.calls.map((c) => [c.url, c.body])).toEqual([['https://example.test/typical_times', { disk: 'SSD' }]])
     x.env.on = false
     expect(x.s.typical()).toBeUndefined()
   })
 
   it('does nothing at all in a build without a server', async () => {
-    const x = setup({ server: { url: '', key: '' } })
+    const x = setup({ server: { url: '' } })
     x.s.noticeAnswered()
     x.s.boost(temp)
     await x.s.tick()

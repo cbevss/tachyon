@@ -119,9 +119,9 @@ Tachyon can send anonymous results that help everyone: how long Boost-Ups take, 
 
 - **Sent, once a day at most:** the ids of changes, tasks and repairs with whether they worked, rounded times, the Tachyon version, and a rough group for the PC (Windows 10 or 11, SSD or hard drive, laptop or desktop, graphics brand, and a range for cores and memory). Settings shows the exact text of the next report and the last one.
 - **Never sent:** your name, files, programs, games, network, serial numbers, error messages, or any id that could link two reports.
-- **On the server:** results are stored by day, without your internet address and without a link between the parts of a report, and deleted after 180 days. The whole server is one script you can read: [server/schema.sql](server/schema.sql).
+- **On the server:** results are stored by day, without your internet address and without a link between the parts of a report, and deleted after 180 days. The company hosting it keeps ordinary connection logs for a short time, as with any website. All of the server is in this repository: [the database script](server/schema.sql) and [the web function](server/functions/tachyon/index.ts) in front of it.
 
-Versions without a server address in [src/shared/sharing.ts](src/shared/sharing.ts) send nothing and hide the setting.
+Builds without a server address in [src/shared/sharing.ts](src/shared/sharing.ts) send nothing and hide the setting.
 
 ## Installing
 

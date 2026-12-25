@@ -1,16 +1,21 @@
--- Receives Tachyon's anonymous results. Run once on a new Supabase project; running it again is harmless.
+-- Receives Tachyon's anonymous results. Running it again is harmless.
 --
--- The app can call two functions and nothing else: submit_report and typical_times. The tables are in a schema
--- the web API does not serve. Nothing here can tell who sent something: there is no id, no address and no time of
--- day, only the date, and the parts of one report are stored without a link between them.
+-- It can share a database with something else: everything lives in the schema "tachyon", which the web API does not
+-- serve, plus two functions in "public" that start with tachyon_. It touches nothing else, and stops at 100 MB.
+-- Only the web function in server/functions/tachyon may call those two, so the app carries no key to the database.
+-- Nothing here can tell who sent something: there is no id, no address and no time of day, only the date, and the
+-- parts of one report are stored without a link between them.
+--
+-- To take it all out again: drop schema tachyon cascade;
+--   drop function public.tachyon_submit_report(jsonb), public.tachyon_typical_times(text);
 
-create schema if not exists private;
-revoke all on schema private from public;
+create schema if not exists tachyon;
+revoke all on schema tachyon from public;
 
 /* ---------------- Tables ---------------- */
 
 -- One row per maintenance task per report: how long it took, next to how long Tachyon said it would.
-create table if not exists private.boost_times (
+create table if not exists tachyon.boost_times (
   day date not null default current_date,
   app text not null,
   disk text not null,
@@ -25,10 +30,10 @@ create table if not exists private.boost_times (
   ms integer not null,
   expected integer not null
 );
-create index if not exists boost_times_day on private.boost_times (day);
+create index if not exists boost_times_day on tachyon.boost_times (day);
 
 -- Turned on or off, and whether it worked: only counted, per day.
-create table if not exists private.change_counts (
+create table if not exists tachyon.change_counts (
   day date not null default current_date,
   app text not null,
   win smallint not null,
@@ -41,7 +46,7 @@ create table if not exists private.change_counts (
   primary key (day, app, win, gpu, laptop, change, turned_on, ok)
 );
 
-create table if not exists private.repair_counts (
+create table if not exists tachyon.repair_counts (
   day date not null default current_date,
   app text not null,
   win smallint not null,
@@ -52,7 +57,7 @@ create table if not exists private.repair_counts (
 );
 
 -- What typical_times hands out, worked out in advance.
-create table if not exists private.typical (
+create table if not exists tachyon.typical (
   disk text not null,
   task text not null,
   ms integer not null,
@@ -61,27 +66,28 @@ create table if not exists private.typical (
 );
 
 -- How many reports came in this hour, for all PCs together.
-create table if not exists private.intake (hour timestamptz primary key, n integer not null);
+create table if not exists tachyon.intake (hour timestamptz primary key, n integer not null);
 
-alter table private.boost_times enable row level security;
-alter table private.change_counts enable row level security;
-alter table private.repair_counts enable row level security;
-alter table private.typical enable row level security;
-alter table private.intake enable row level security;
-revoke all on all tables in schema private from public;
+alter table tachyon.boost_times enable row level security;
+alter table tachyon.change_counts enable row level security;
+alter table tachyon.repair_counts enable row level security;
+alter table tachyon.typical enable row level security;
+alter table tachyon.intake enable row level security;
+revoke all on all tables in schema tachyon from public;
 
-/* ---------------- What the app can call ---------------- */
+/* ---------------- What the web function can call ---------------- */
 
 -- Takes one report. Anything that is not exactly the shape in src/shared/sharing.ts is refused with HTTP 400, which
 -- tells the app to drop it. 429 and 503 tell it to try again later.
-create or replace function public.submit_report(report jsonb) returns void
+create or replace function public.tachyon_submit_report(report jsonb) returns void
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
   most_per_hour constant integer := 1000;
-  most_bytes constant bigint := 300 * 1024 * 1024;
+  most_bytes constant bigint := 100 * 1024 * 1024;
+  so_far integer;
   id_like constant text := '^[a-z]{2,16}\.[a-z0-9]{2,24}$';
   pc jsonb := report -> 'pc';
   entry jsonb;
@@ -140,17 +146,18 @@ begin
     end if;
   end loop;
 
-  if pg_total_relation_size('private.boost_times') + pg_total_relation_size('private.change_counts') + pg_total_relation_size('private.repair_counts') > most_bytes then
+  if pg_total_relation_size('tachyon.boost_times') + pg_total_relation_size('tachyon.change_counts') + pg_total_relation_size('tachyon.repair_counts') > most_bytes then
     raise sqlstate 'PT503' using message = 'full for now';
   end if;
-  insert into private.intake as i (hour, n) values (date_trunc('hour', now()), 1)
-    on conflict (hour) do update set n = i.n + 1 where i.n < most_per_hour;
+  insert into tachyon.intake as i (hour, n) values (date_trunc('hour', now()), 1)
+    on conflict (hour) do update set n = i.n + 1 where i.n < most_per_hour
+    returning i.n into so_far;
   if not found then
     raise sqlstate 'PT429' using message = 'busy, try again later';
   end if;
 
   -- One row per task, however often it ran, so one busy PC counts as much as any other.
-  insert into private.boost_times (app, disk, cores, ram, gpu, laptop, win, task, ok, runs, ms, expected)
+  insert into tachyon.boost_times (app, disk, cores, ram, gpu, laptop, win, task, ok, runs, ms, expected)
     select report ->> 'app', pc ->> 'disk', pc ->> 'cores', pc ->> 'ram', pc ->> 'gpu', (pc ->> 'laptop')::boolean, (pc ->> 'win')::smallint,
       b ->> 'id', (b ->> 'ok')::boolean, count(*),
       percentile_disc(0.5) within group (order by (b ->> 'ms')::numeric::integer),
@@ -158,49 +165,58 @@ begin
     from jsonb_array_elements(report -> 'boosts') b
     group by b ->> 'id', (b ->> 'ok')::boolean;
 
-  insert into private.change_counts as c (app, win, gpu, laptop, change, turned_on, ok, n)
+  insert into tachyon.change_counts as c (app, win, gpu, laptop, change, turned_on, ok, n)
     select report ->> 'app', (pc ->> 'win')::smallint, pc ->> 'gpu', (pc ->> 'laptop')::boolean, e ->> 'id', (e ->> 'on')::boolean, (e ->> 'ok')::boolean, count(*)
     from jsonb_array_elements(report -> 'changes') e
     group by e ->> 'id', (e ->> 'on')::boolean, (e ->> 'ok')::boolean
     order by e ->> 'id', (e ->> 'on')::boolean, (e ->> 'ok')::boolean
     on conflict (day, app, win, gpu, laptop, change, turned_on, ok) do update set n = c.n + excluded.n;
 
-  insert into private.repair_counts as r (app, win, kind, ok, n)
+  insert into tachyon.repair_counts as r (app, win, kind, ok, n)
     select report ->> 'app', (pc ->> 'win')::smallint, e ->> 'kind', (e ->> 'ok')::boolean, count(*)
     from jsonb_array_elements(report -> 'repairs') e
     group by e ->> 'kind', (e ->> 'ok')::boolean
     order by e ->> 'kind', (e ->> 'ok')::boolean
     on conflict (day, app, win, kind, ok) do update set n = r.n + excluded.n;
+
+  -- The first report of an hour also does the upkeep. If that fails, the report still counts.
+  if so_far = 1 then
+    begin
+      perform tachyon.refresh();
+    exception when query_canceled or others then
+      raise warning 'upkeep failed: %', sqlerrm;
+    end;
+  end if;
 end
 $$;
 
 -- The usual time of each task on PCs with this kind of drive, as {"clean.temp": 4100, ...}.
-create or replace function public.typical_times(disk text) returns jsonb
+create or replace function public.tachyon_typical_times(disk text) returns jsonb
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select coalesce(jsonb_object_agg(t.task, t.ms), '{}'::jsonb) from private.typical t where t.disk = typical_times.disk
+  select coalesce(jsonb_object_agg(t.task, t.ms), '{}'::jsonb) from tachyon.typical t where t.disk = tachyon_typical_times.disk
 $$;
 
 /* ---------------- Upkeep ---------------- */
 
 -- Works the usual times out again and deletes what is older than half a year.
-create or replace function private.refresh() returns void
+create or replace function tachyon.refresh() returns void
 language plpgsql
 set search_path = ''
 as $$
 begin
-  delete from private.boost_times where day < current_date - 180;
-  delete from private.change_counts where day < current_date - 180;
-  delete from private.repair_counts where day < current_date - 180;
-  delete from private.intake where hour < now() - interval '2 days';
-  delete from private.typical where true;
+  delete from tachyon.boost_times where day < current_date - 180;
+  delete from tachyon.change_counts where day < current_date - 180;
+  delete from tachyon.repair_counts where day < current_date - 180;
+  delete from tachyon.intake where hour < now() - interval '2 days';
+  delete from tachyon.typical where true;
   -- A handful of reports says little, and could say too much about the few who sent them.
-  insert into private.typical (disk, task, ms, reports)
+  insert into tachyon.typical (disk, task, ms, reports)
     select b.disk, b.task, percentile_disc(0.5) within group (order by b.ms), count(*)
-    from private.boost_times b
+    from tachyon.boost_times b
     where b.ok and b.day >= current_date - 90
     group by b.disk, b.task
     having count(*) >= 20;
@@ -210,46 +226,36 @@ $$;
 /* ---------------- For reading the results ---------------- */
 
 -- Which changes fail, worst first.
-create or replace view private.failing_changes with (security_invoker = true) as
+create or replace view tachyon.failing_changes with (security_invoker = true) as
   select app, change, turned_on, sum(n) filter (where not ok) as failed, sum(n) as total,
     round(100.0 * sum(n) filter (where not ok) / sum(n), 1) as percent
-  from private.change_counts
+  from tachyon.change_counts
   group by app, change, turned_on
   having sum(n) filter (where not ok) > 0
   order by percent desc, failed desc;
 
-create or replace view private.failing_repairs with (security_invoker = true) as
+create or replace view tachyon.failing_repairs with (security_invoker = true) as
   select app, kind, sum(n) filter (where not ok) as failed, sum(n) as total, round(100.0 * sum(n) filter (where not ok) / sum(n), 1) as percent
-  from private.repair_counts
+  from tachyon.repair_counts
   group by app, kind
   having sum(n) filter (where not ok) > 0
   order by percent desc, failed desc;
 
 -- How good the time estimates are: 1 is spot on, 2 means it took twice as long as Tachyon said.
-create or replace view private.estimate_accuracy with (security_invoker = true) as
+create or replace view tachyon.estimate_accuracy with (security_invoker = true) as
   select app, task, count(*) as reports,
     round((percentile_cont(0.5) within group (order by ms::float8 / expected))::numeric, 2) as middle,
     round((percentile_cont(0.9) within group (order by ms::float8 / expected))::numeric, 2) as slow,
     round(100.0 * count(*) filter (where not ok) / count(*), 1) as failed_percent
-  from private.boost_times
+  from tachyon.boost_times
   group by app, task
   order by reports desc;
 
 /* ---------------- Who may do what ---------------- */
 
-revoke all on all tables in schema private from public, anon, authenticated;
-revoke all on all functions in schema private from public, anon, authenticated;
-revoke all on function public.submit_report(jsonb) from public, anon, authenticated;
-revoke all on function public.typical_times(text) from public, anon, authenticated;
-grant execute on function public.submit_report(jsonb) to anon;
-grant execute on function public.typical_times(text) to anon;
-
--- Every hour, where the database can keep time itself.
-do $$
-begin
-  if exists (select 1 from pg_catalog.pg_available_extensions where name = 'pg_cron') then
-    create extension if not exists pg_cron;
-    perform cron.schedule('tachyon-refresh', '17 * * * *', 'select private.refresh()');
-  end if;
-end
-$$;
+revoke all on all tables in schema tachyon from public, anon, authenticated;
+revoke all on all functions in schema tachyon from public, anon, authenticated;
+revoke all on function public.tachyon_submit_report(jsonb) from public, anon, authenticated;
+revoke all on function public.tachyon_typical_times(text) from public, anon, authenticated;
+grant execute on function public.tachyon_submit_report(jsonb) to service_role;
+grant execute on function public.tachyon_typical_times(text) to service_role;

@@ -17,7 +17,7 @@ export const EMPTY_SHARING: SharingStore = { queue: { boosts: [], changes: [], r
 
 export interface SharingDeps {
   store: { get(): SharingStore; update(fn: (s: SharingStore) => void): SharingStore }
-  server: { url: string; key: string }
+  server: { url: string }
   enabled(): boolean
   version: string
   system(): Promise<SystemInfo | null>
@@ -59,7 +59,7 @@ export class Sharing {
   }
 
   private get available(): boolean {
-    return !!this.d.server.url && !!this.d.server.key
+    return !!this.d.server.url
   }
 
   /** Results are only kept while sharing is on. */
@@ -135,9 +135,9 @@ export class Sharing {
   }
 
   private async call(fn: string, body: unknown): Promise<{ status: number; value: unknown }> {
-    const r = await this.d.fetch(`${this.d.server.url}/rest/v1/rpc/${fn}`, {
+    const r = await this.d.fetch(`${this.d.server.url}/${fn}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: this.d.server.key },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(15_000)
     })

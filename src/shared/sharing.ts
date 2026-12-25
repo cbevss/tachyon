@@ -1,8 +1,8 @@
 // What Tachyon shares when "Share anonymous results" is on, and where it goes. This file is the whole
 // list: the server refuses anything that does not look exactly like this.
 
-/** The server that receives reports. Empty in builds without one: those share nothing and hide the setting. */
-export const SHARING_SERVER = { url: '', key: '' }
+/** Where reports go: a web function with no key, which only takes reports and hands out usual times. Without one, nothing is shared and the setting is hidden. */
+export const SHARING_SERVER = { url: 'https://ixlvhyzraoynxlquanpy.supabase.co/functions/v1/tachyon' }
 
 /** A PC described so roughly that thousands of others look the same. */
 export interface PcGroup {
