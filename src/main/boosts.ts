@@ -225,7 +225,18 @@ export const BOOST_TASKS: BoostTask[] = [
       try {
         foreach ($w in $want) { Write-Reg "$root\$w" 'StateFlags7390' 'DWord' 2 }
         $p = Start-Process -FilePath $exe -ArgumentList '/sagerun:7390' -PassThru -WindowStyle Hidden -ErrorAction Stop
-        if (-not $p.WaitForExit(2400000)) { throw 'Disk Cleanup is still working in the background.' }
+        $end = [DateTime]::UtcNow.AddMinutes(40); $seen = -1.0; $idle = 0
+        while (-not $p.WaitForExit(5000)) {
+          # On some PCs Disk Cleanup does its work and then never closes. Two minutes without any work mean it is finished.
+          $cpu = [double](Get-Process cleanmgr, DismHost, TiWorker, TrustedInstaller -ErrorAction SilentlyContinue | Measure-Object CPU -Sum).Sum
+          if ([math]::Abs($cpu - $seen) -lt 0.05) { $idle += 5 } else { $idle = 0; $seen = $cpu }
+          if ($idle -ge 120) {
+            try { $p.Kill() } catch {}
+            if ($want -contains 'Previous Installations' -and (Test-Path -LiteralPath "$env:SystemDrive\Windows.old")) { throw 'Disk Cleanup stopped before it was finished. Restart your PC and run this again.' }
+            break
+          }
+          if ([DateTime]::UtcNow -gt $end) { throw 'Disk Cleanup is still working in the background.' }
+        }
       } finally { foreach ($w in $want) { Remove-Reg "$root\$w" 'StateFlags7390' } }
       $after = (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'").FreeSpace
       return @{ freed = [math]::Max([int64]0, [int64]$after - [int64]$before) }`,

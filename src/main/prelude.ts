@@ -502,17 +502,14 @@ function Get-BcdValue([string]$name) {
 }
 
 # --- Windows features (the parts Windows can switch on and off, such as .NET 3.5 or Hyper-V) ---
-# Name -> on or off, read in one go and kept until the next status check asks for a fresh list. DISM also knows
-# about changes waiting for a restart; without administrator rights only the plain list is available.
+# Name -> on or off, read in one go and kept until the next status check asks for a fresh list. The first read after
+# a start can take half a minute, later ones half a second. Get-WindowsOptionalFeature needs up to 90 s every time.
 $global:TachyonFeatures = $null
 function Get-FeatureList {
   if ($null -eq $global:TachyonFeatures) {
     $l = @{}
-    try { foreach ($f in @(Get-WindowsOptionalFeature -Online -ErrorAction Stop)) { $l["$($f.FeatureName)"] = ("$($f.State)" -match '^Enable') } }
-    catch {
-      $l = @{}
-      foreach ($f in @(Get-CimInstance Win32_OptionalFeature -ErrorAction SilentlyContinue)) { $l["$($f.Name)"] = ([int]$f.InstallState -eq 1) }
-    }
+    foreach ($f in @(Get-CimInstance Win32_OptionalFeature -ErrorAction Stop)) { $l["$($f.Name)"] = ([int]$f.InstallState -eq 1) }
+    if ($l.Count -eq 0) { throw 'Windows did not say which features it has.' }
     $global:TachyonFeatures = $l
   }
   return $global:TachyonFeatures
@@ -522,9 +519,27 @@ function Test-Features([string[]]$names, [bool]$on) {
   $here = @($names | Where-Object { $l.ContainsKey($_) })
   return ($here.Count -gt 0 -and @($here | Where-Object { [bool]$l[$_] -ne $on }).Count -eq 0)
 }
-function Set-OneFeature([string]$name, [bool]$on) {
+# Recall is not in that list. The package it belongs to notes 1 for on, 0 for off and 65536 for taken out.
+# Returns nothing when this Windows has no Recall.
+function Get-RecallState {
+  $k = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\Packages')
+  if ($null -eq $k) { return }
+  $found = @(foreach ($n in $k.GetSubKeyNames()) {
+    if ($n -notlike 'UserExperience-Recall-Package~*') { continue }
+    $u = $k.OpenSubKey("$n\Updates")
+    if ($null -eq $u -or $null -eq $u.GetValue('Recall')) { continue }
+    # 112: installed. Older ones stay listed next to it.
+    if ([int]$k.OpenSubKey($n).GetValue('CurrentState') -eq 112) { @{ version = [version]($n -split '~')[-1]; value = [int]$u.GetValue('Recall') } }
+  })
+  if ($found.Count -eq 0) { return }
+  $value = ($found | Sort-Object { $_.version } | Select-Object -Last 1).value
+  if ($value -eq 1) { return $true }
+  if ($value -eq 0 -or $value -eq 65536) { return $false }
+  return ("$((Get-WindowsOptionalFeature -Online -FeatureName Recall -ErrorAction Stop).State)" -match '^Enable')
+}
+function Set-OneFeature([string]$name, [bool]$on, [bool]$forGood) {
   if ($on) { $r = Invoke-Native 'dism.exe' @('/Online', '/Enable-Feature', "/FeatureName:$name", '/All', '/NoRestart', '/Quiet') }
-  else { $r = Invoke-Native 'dism.exe' @('/Online', '/Disable-Feature', "/FeatureName:$name", '/NoRestart', '/Quiet') }
+  else { $r = Invoke-Native 'dism.exe' (@('/Online', '/Disable-Feature', "/FeatureName:$name", '/NoRestart', '/Quiet') + @($(if ($forGood) { '/Remove' }))) }
   $global:TachyonFeatures = $null
   # 3010: done, and a restart finishes it.
   if ($r.code -eq 0 -or $r.code -eq 3010) { return }

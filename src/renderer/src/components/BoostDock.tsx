@@ -56,7 +56,7 @@ function Run({ p }: { p: BoostProgress }): React.JSX.Element {
       </div>
       <div className="dock-time">
         <div className="dock-left">{time}</div>
-        {!p.ended && <div className="dock-sub">{late ? 'Taking longer than usual' : basis(p)}</div>}
+        {!p.ended && <div className="dock-sub">{late ? 'Taking longer than expected' : basis(p)}</div>}
       </div>
       <div className="dock-bar" role="progressbar" aria-label={p.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(reached.current * 100)} aria-valuetext={time}>
         <i style={{ transform: `scaleX(${reached.current})` }} />

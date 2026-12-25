@@ -12,7 +12,6 @@ const DEFENDER_CLOUD = 'HKLM\\SOFTWARE\\Microsoft\\Windows Defender\\Spynet'
 const START_CSP = 'HKLM\\SOFTWARE\\Microsoft\\PolicyManager\\current\\device'
 
 /** Where Tachyon keeps notes of its own that have to outlive a reinstall. */
-const OWN_KEY = 'HKLM\\SOFTWARE\\Tachyon'
 
 /** File system rights, as the numbers Windows stores. */
 const WRITE = 278
@@ -383,12 +382,11 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
     timeout: FEATURE_TIMEOUT,
     // Off to begin with on most PCs, and undoing that would add it.
     inherent: true,
-    // Once it is gone Windows can stop listing it at all, so Tachyon notes that it took it out.
-    applicable: `return ((Get-FeatureList).ContainsKey('Recall') -or (Test-RegEq '${OWN_KEY}' 'RecallRemoved' 1))`,
+    applicable: `return ($null -ne (Get-RecallState))`,
     script: {
-      check: `$l = Get-FeatureList; return (-not ($l.ContainsKey('Recall') -and [bool]$l['Recall']))`,
-      apply: `$st = Switch-Features @('Recall') $false; Write-Reg '${OWN_KEY}' 'RecallRemoved' 'DWord' 1; return $st`,
-      revert: `if (-not (Test-Features @('Recall') $true)) { Set-OneFeature 'Recall' $true }; Remove-Reg '${OWN_KEY}' 'RecallRemoved'`
+      check: `return ((Get-RecallState) -eq $false)`,
+      apply: `$was = Get-RecallState; if ($was) { Set-OneFeature 'Recall' $false $true }; return @{ was = $was }`,
+      revert: `if ((Get-RecallState) -eq $false) { Set-OneFeature 'Recall' $true }`
     }
   },
   {

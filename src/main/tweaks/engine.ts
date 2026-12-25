@@ -132,14 +132,17 @@ export class TweakEngine {
     return this.tweaks
   }
 
-  async statusAll(): Promise<Record<string, TweakState>> {
+  /** Parts of Windows can take half a minute to answer after a start, so they are read on their own and `early` gets the rest. */
+  async statusAll(early?: (done: Record<string, TweakState>) => void): Promise<Record<string, TweakState>> {
+    const read = async (list: TweakDef[]): Promise<Record<string, TweakState>> => {
+      const body = list.map((t) => `try { $res[${psq(t.id)}] = (& { ${compileCheck(t)} }) } catch { $res[${psq(t.id)}] = 'unknown' }`).join('\n')
+      const raw = list.length ? await ps.run<Record<string, string>>(`${FRESH}\n$res = @{}\n${body}\nreturn $res`, 120_000) : {}
+      return Object.fromEntries(list.map((t) => [t.id, normalizeState(raw?.[t.id])]))
+    }
     const scripted = this.tweaks.filter((t) => !t.native)
-    const body = scripted
-      .map((t) => `try { $res[${psq(t.id)}] = (& { ${compileCheck(t)} }) } catch { $res[${psq(t.id)}] = 'unknown' }`)
-      .join('\n')
-    const raw = await ps.run<Record<string, string>>(`${FRESH}\n$res = @{}\n${body}\nreturn $res`, 120_000)
-    const out: Record<string, TweakState> = {}
-    for (const t of scripted) out[t.id] = normalizeState(raw?.[t.id])
+    const partsOfWindows = scripted.filter((t) => t.timeout)
+    const late = read(partsOfWindows).catch(() => Object.fromEntries(partsOfWindows.map((t): [string, TweakState] => [t.id, 'unknown'])))
+    const out = await read(scripted.filter((t) => !t.timeout))
     await Promise.all(
       this.tweaks
         .filter((t) => t.native)
@@ -151,7 +154,8 @@ export class TweakEngine {
           }
         })
     )
-    return out
+    early?.({ ...out })
+    return Object.assign(out, await late)
   }
 
   async status(id: string): Promise<TweakState> {

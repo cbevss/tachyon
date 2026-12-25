@@ -199,7 +199,10 @@ function tweakViews(): TweakView[] {
 const status = shareRead(async (): Promise<TweakView[]> => {
   // Advice needs the PC's specs; a failed read only means changes show without it.
   sysInfo ??= await getSystemInfo().catch(() => null)
-  statusCache = await engine.statusAll()
+  statusCache = await engine.statusAll((done) => {
+    statusCache = { ...statusCache, ...done }
+    emit('tweaks', tweakViews())
+  })
   emit('tweaks', tweakViews())
   return tweakViews()
 })

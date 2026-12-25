@@ -97,6 +97,7 @@ describe.runIf(allowed && part?.startsWith('task:'))('maintenance', () => {
       expect(r.ok, r.message).toBe(true)
       expect(readFileSync(join(keep, 'mine.txt'), 'utf8')).toBe('keep me')
       if (id === 'clean.oldwindows') {
+        expect(await ps.run<boolean>('return (Test-Path "$env:SystemDrive\\Windows.old")')).toBe(false)
         const left = await ps.run<number>(String.raw`$n = 0; foreach ($k in @(Get-SubKeyNames 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches')) { if ((Read-Reg "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VolumeCaches\$k" 'StateFlags7390').exists) { $n++ } }; return $n`)
         expect(left).toBe(0)
       }

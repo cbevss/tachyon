@@ -149,7 +149,10 @@ export function AppProvider({ children }: { children: ReactNode }): React.JSX.El
       if (s.notice) void api.sharingNotice('shown')
     })
     const offs = [
-      on<TweakView[]>('tweaks', setTweakList),
+      on<TweakView[]>('tweaks', (t) => {
+        setTweakList(t)
+        setTweaksLoading(false)
+      }),
       on<LiveStats>('stats', pushStats),
       on<GameModeStatus>('gamemode', () => void refreshGm()),
       on<UpdateState>('update', setUpdate),

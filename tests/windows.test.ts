@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { ps, psq } from '../src/main/ps'
+import { PRELUDE } from '../src/main/prelude'
 import { PANEL_COMMANDS, openPanel } from '../src/main/panels'
 import { TWEAKS } from '../src/main/tweaks/catalog'
 import { compileApply, compileCheck, compileRevert, type Backup } from '../src/main/tweaks/engine'
@@ -163,13 +164,19 @@ describe('Windows features', () => {
   }, 60_000)
 
   it('that were there before Tachyon survive "Undo every change"', () => {
-    const list = TWEAKS.filter((x) => /Switch-Features|Add-Capability/.test(x.script?.apply ?? ''))
+    const list = TWEAKS.filter((x) => /Switch-Features|Set-OneFeature|Add-Capability/.test(x.script?.apply ?? ''))
     expect(list.length).toBeGreaterThan(8)
     for (const t of [...list, tweak('visuals.utcclock')]) expect(t.inherent, t.id).toBe(true)
   })
 
+  it('are read apart from the rest, and never through the list that takes over a minute', () => {
+    for (const t of TWEAKS.filter((x) => /Get-FeatureList|Test-Features|Get-RecallState/.test(x.script?.check ?? ''))) expect(t.timeout, t.id).toBeGreaterThan(0)
+    const all = PRELUDE + TWEAKS.map((t) => compileCheck(t)).join('\n')
+    for (const m of all.matchAll(/Get-WindowsOptionalFeature.*/g)) if (!m[0].includes('needs up to')) expect(m[0]).toContain('-FeatureName')
+  })
+
   it('get enough time to download', () => {
-    for (const t of TWEAKS.filter((x) => /Switch-Features|Add-Capability/.test(x.script?.apply ?? ''))) expect(t.timeout ?? 0, t.id).toBeGreaterThanOrEqual(1_800_000)
+    for (const t of TWEAKS.filter((x) => /Switch-Features|Set-OneFeature|Add-Capability/.test(x.script?.apply ?? ''))) expect(t.timeout ?? 0, t.id).toBeGreaterThanOrEqual(1_800_000)
   })
 })
 

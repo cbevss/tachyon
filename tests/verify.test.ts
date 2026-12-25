@@ -144,7 +144,7 @@ describe.runIf(roundTrip)('apply and revert on this PC', () => {
     const names = [...(t.script?.check ?? '').matchAll(/'([A-Z][\w-]+)'/g)].map((m) => m[1])
     if (/Get-FeatureList|Test-Features/.test(t.script?.check ?? '')) {
       code.push(
-        `$w = [Diagnostics.Stopwatch]::StartNew(); try { $all = @(Get-WindowsOptionalFeature -Online -ErrorAction Stop); $o += "DISM lists $($all.Count) features in $($w.ElapsedMilliseconds) ms: $(($all | Where-Object { ${psq(names)} -contains $_.FeatureName } | ForEach-Object { "$($_.FeatureName)=$($_.State)" }) -join ', ')" } catch { $o += "DISM: $($_.Exception.Message)" }`,
+        `foreach ($n in ${psq(names)}) { try { $o += "DISM: $n is $((Get-WindowsOptionalFeature -Online -FeatureName $n -ErrorAction Stop).State)" } catch { $o += "DISM: $n $($_.Exception.Message)" } }`,
         `$o += "CIM: $((Get-CimInstance Win32_OptionalFeature | Where-Object { ${psq(names)} -contains $_.Name } | ForEach-Object { "$($_.Name)=$($_.InstallState)" }) -join ', ')"`
       )
     }
