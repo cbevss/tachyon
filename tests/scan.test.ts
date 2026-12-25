@@ -266,7 +266,9 @@ describe('drives and network', () => {
       expect(bad(v(o))).toEqual(['disk:dirty:C'])
       const c = get(v(o), 'disk:dirty:C')
       expect([c.fix?.kind, c.repair]).toEqual(['restart', undefined])
-      expect(get(v({ ...o, letter: 'E', system: false }), 'disk:dirty:E').repair).toEqual([{ do: 'scandisk', letter: 'E' }])
+      const e = get(v({ ...o, letter: 'E', system: false }), 'disk:dirty:E')
+      expect(e.repair).toEqual([{ do: 'scandisk', letter: 'E' }])
+      expect(e.fix).toMatchObject({ kind: 'repair', undoable: false, confirm: { confirm: 'Repair it' } })
     }
   })
   it('sees through the usual network look-alikes', () => {
