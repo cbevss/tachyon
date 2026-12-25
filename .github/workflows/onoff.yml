@@ -27,6 +27,7 @@ jobs:
           - 'tweaks:nfs'
           - 'tweaks:rest'
           - 'apps'
+          - 'drive'
           - 'task:sys.diskcheck,sys.winget,sys.bitlocker'
           - 'task:clean.oldwindows'
           - 'task:clean.resetbase'

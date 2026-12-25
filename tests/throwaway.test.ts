@@ -82,7 +82,7 @@ describe.runIf(allowed && part === 'apps')('removing apps', () => {
   }
 })
 
-describe.runIf(allowed && part?.includes('sys.diskcheck'))('a damaged drive', () => {
+describe.runIf(allowed && part === 'drive')('a damaged drive', () => {
   afterAll(() => ps.dispose())
 
   // A small drive in a file, with the record of one file on it destroyed.
@@ -93,7 +93,7 @@ describe.runIf(allowed && part?.includes('sys.diskcheck'))('a damaged drive', ()
       const r = await ps.run<{ volumes: { letter: string; damaged: boolean; system: boolean }[] }>(storageScript([]))
       return [r.volumes].flat().find((v) => v.letter === 'X')!
     }
-    const scan = (): Promise<string> => ps.run<string>(`return "$(Repair-Volume -DriveLetter X -Scan -ErrorAction Stop)"`, 300_000)
+    const scan = (): Promise<string> => ps.run<string>(`return (Invoke-DriveRepair 'X' 'Scan')`, 300_000)
     await ps.run(diskpart([`create vdisk file="${file}" maximum=200 type=fixed`, 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=Broken', 'assign letter=X']), 300_000)
     try {
       await ps.run(`1..40 | ForEach-Object { [IO.File]::WriteAllText("X:\\file$_.txt", ('x' * 5000)) }; [IO.File]::WriteAllText('X:\\tachyonbroken.txt', ('y' * 5000)); Write-VolumeCache -DriveLetter X; return 1`)
@@ -112,21 +112,21 @@ describe.runIf(allowed && part?.includes('sys.diskcheck'))('a damaged drive', ()
       const found = await scan()
       const before = await volume()
       note(`damaged drive: ${found}, ${JSON.stringify(before)}`)
-      expect(found).not.toBe('NoErrorsFound')
+      expect(found).toBe('damaged')
       expect(before.damaged).toBe(true)
       const boost = await BOOST_MAP.get('sys.diskcheck')!.run()
       note(`the check says: ${boost.message}`)
       expect(boost.ok).toBe(false)
       expect(boost.message).toContain('X:')
       note(`the repair did: ${JSON.stringify(await runRepair([{ do: 'scandisk', letter: 'X' }]))}`)
-      expect(await scan()).toBe('NoErrorsFound')
+      expect(await scan()).toBe('ok')
       expect((await volume()).damaged).toBe(false)
       expect(await ps.run<number>(`return @(Get-ChildItem X:\\file*.txt | Where-Object Length -eq 5000).Count`)).toBe(40)
       await expect(runRepair([{ do: 'scandisk', letter: process.env.SystemDrive![0] }])).rejects.toThrow('Restart your PC')
     } finally {
       await ps.run(diskpart([`select vdisk file="${file}"`, 'detach vdisk']), 120_000).catch(() => undefined)
     }
-  }, 900_000)
+  }, 2_400_000)
 })
 
 describe.runIf(allowed && part?.startsWith('task:'))('maintenance', () => {

@@ -122,6 +122,18 @@ function Invoke-Native([string]$file, [string[]]$argv) {
   } finally { $ErrorActionPreference = $prev }
 }
 
+# Checks or repairs the file system of a drive: 'Scan', 'SpotFix' or 'OfflineScanAndFix'. Says ok, fixed, damaged or busy.
+# Repair-Volume does the same but fails on result 14, which its own list of names leaves out.
+function Invoke-DriveRepair([string]$letter, [string]$how) {
+  $r = Get-Volume -DriveLetter $letter -ErrorAction Stop | Invoke-CimMethod -MethodName Repair -Arguments @{ $how = $true } -ErrorAction Stop
+  if ($r.ReturnValue -ne 0) { throw "Windows could not check drive $($letter): (code $($r.ReturnValue))" }
+  $code = [int]$r.Output
+  if (@(0, 4, 15) -contains $code) { return 'ok' }
+  if (@(1, 2, 5, 16) -contains $code) { return 'fixed' }
+  if (@(8, 9, 10, 11, 12) -contains $code) { return 'busy' }
+  return 'damaged'
+}
+
 function Assert-Native([string]$file, [string[]]$argv) {
   $r = Invoke-Native $file $argv
   if ($r.code -ne 0) { throw "$file $($argv -join ' ') failed ($($r.code)): $($r.out)" }

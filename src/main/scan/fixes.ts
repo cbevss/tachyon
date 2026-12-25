@@ -74,9 +74,9 @@ export function stepScript(s: RepairStep): string {
     case 'scandisk':
       // The quick repair first, then the thorough one, and a last look whether it helped.
       return `$l = ${psq(s.letter)}; if ("$($l):" -eq $env:SystemDrive) { throw 'Windows repairs the drive it runs from during a restart. Restart your PC.' }
-        $r = "$(Repair-Volume -DriveLetter $l -Scan -ErrorAction Stop)"; $did = @($r)
-        foreach ($how in 'SpotFix', 'OfflineScanAndFix') { if ($r -eq 'NoErrorsFound' -and -not (Get-CimInstance Win32_Volume -Filter "DriveLetter='$($l):'").DirtyBitSet) { break }; $p = @{ DriveLetter = $l; ErrorAction = 'Stop'; $how = $true }; $did += "$how $(Repair-Volume @p)"; $r = "$(Repair-Volume -DriveLetter $l -Scan -ErrorAction Stop)" }
-        if ($r -ne 'NoErrorsFound') { throw 'Windows could not repair this drive. Copy the files you care about to another drive.' }; return @{ result = $did }`
+        $r = Invoke-DriveRepair $l 'Scan'; if ($r -eq 'busy') { throw 'Windows is already busy with this drive. Try again in a few minutes.' }; $did = @($r)
+        foreach ($how in 'SpotFix', 'OfflineScanAndFix') { if ($r -ne 'damaged' -and -not (Get-CimInstance Win32_Volume -Filter "DriveLetter='$($l):'").DirtyBitSet) { break }; $did += "$how $(Invoke-DriveRepair $l $how)"; $r = Invoke-DriveRepair $l 'Scan' }
+        if ($r -ne 'ok' -and $r -ne 'fixed') { throw 'Windows could not repair this drive. Copy the files you care about to another drive.' }; return @{ result = $did }`
     case 'path':
       return `$r = Read-Reg ${psq(s.key)} 'Path'; if (-not $r.exists) { throw 'Windows has no Path variable here' }
         $add = @(${psq(s.add)}); $drop = @(${psq(s.remove)} | Where-Object { -not (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')))) })

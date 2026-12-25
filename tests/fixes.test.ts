@@ -193,6 +193,6 @@ describe.runIf(on && admin)('repairs that need an administrator', () => {
   })
 
   it('checking a drive, without repairing it', async () => {
-    say(`drive check: ${await ps.run<string>(`return "$(Repair-Volume -DriveLetter ($env:SystemDrive[0]) -Scan -ErrorAction Stop)"`, 600_000)}`)
+    say(`drive check: ${await ps.run<string>(`return (Invoke-DriveRepair $env:SystemDrive[0] 'Scan')`, 600_000)}`)
   }, 620_000)
 })
