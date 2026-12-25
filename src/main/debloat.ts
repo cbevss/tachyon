@@ -120,7 +120,7 @@ export const BLOAT_APPS: (BloatApp & { match: string[]; store?: string; own?: 'e
     title: 'Xbox Game Bar',
     description: 'The Win+G overlay. Graphics turns off its recording; this removes it.',
     recommended: false,
-    caution: 'Win+G, its performance widgets and clip capture stop working. Some games open it for Xbox party chat.',
+    caution: 'Win+G, its performance widgets and clip capture stop working. Some games open it for Xbox party chat. If Windows then keeps asking for an app to open an ms-gamebar link, Optimize has a change that stops it.',
     match: ['Microsoft.XboxGamingOverlay', 'Microsoft.XboxSpeechToTextOverlay']
   }
 ]

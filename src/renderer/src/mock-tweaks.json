@@ -2858,6 +2858,15 @@
     "reboot": true
   },
   {
+    "id": "visuals.gamebarlink",
+    "category": "visuals",
+    "title": "No \"Get an app to open this ms-gamebar link\" pop-ups",
+    "description": "Without Xbox Game Bar, Windows asks you to get an app for \"ms-gamebar\" or \"ms-gamingoverlay\" links when you start a game, press Win+G or press the Xbox button on a controller. This makes those links do nothing. It only shows when Game Bar is not installed; turn it off before you install Game Bar again from the Store.",
+    "impact": 1,
+    "risk": "safe",
+    "reboot": false
+  },
+  {
     "id": "visuals.homenav",
     "category": "visuals",
     "title": "Hide Home in File Explorer",

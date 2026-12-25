@@ -71,6 +71,11 @@ function blockedFolder(dir: string): ScriptOp {
 
 const STORE_DATA = `"$env:LOCALAPPDATA\\Packages\\Microsoft.WindowsStore_8wekyb3d8bbwe\\LocalState"`
 
+/** The links games, controllers and Win+G open for Game Bar, and a Windows program that starts, does nothing and ends. */
+const GAMEBAR_LINKS = String.raw`$links = @('ms-gamebar', 'ms-gamebarservices', 'ms-gamingoverlay' | ForEach-Object { "HKCU\Software\Classes\$_" })
+      $quiet = "$env:SystemRoot\System32\systray.exe"
+      $mine = @($links | Where-Object { Test-RegEq "$_\shell\open\command" '' $quiet }).Count`
+
 export const WINDOWS_TWEAKS: TweakDef[] = [
   /* ---------------- Windows features ---------------- */
   {
@@ -536,6 +541,32 @@ export const WINDOWS_TWEAKS: TweakDef[] = [
       { path: EXPLORER_ADV, name: 'ListviewAlphaSelect', kind: 'DWord', value: 0, def: 1 },
       { path: EXPLORER_ADV, name: 'ListviewShadow', kind: 'DWord', value: 0, def: 1 }
     ]
+  },
+  {
+    id: 'visuals.gamebarlink',
+    category: 'visuals',
+    title: 'No "Get an app to open this ms-gamebar link" pop-ups',
+    description: 'Without Xbox Game Bar, Windows asks you to get an app for "ms-gamebar" or "ms-gamingoverlay" links when you start a game, press Win+G or press the Xbox button on a controller. This makes those links do nothing. It only shows when Game Bar is not installed; turn it off before you install Game Bar again from the Store.',
+    impact: 1,
+    risk: 'safe',
+    reboot: false,
+    applicable: `${GAMEBAR_LINKS}
+      if ($mine -gt 0) { return $true }
+      return (@(Get-SubKeyNames 'HKCU\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\Repository\\Packages' | Where-Object { $_ -like 'Microsoft.XboxGamingOverlay_*' }).Count -eq 0)`,
+    script: {
+      // Windows leaves an empty entry of its own behind after the pop-up, so only the program counts.
+      check: `${GAMEBAR_LINKS}\nreturn ($mine -eq $links.Count)`,
+      apply: `${GAMEBAR_LINKS}
+        $wants = @(); foreach ($l in $links) {
+          $wants += @{ path = $l; name = 'URL Protocol'; kind = 'String'; value = '' }
+          $wants += @{ path = $l; name = 'NoOpenWith'; kind = 'String'; value = '' }
+          $wants += @{ path = "$l\\shell\\open\\command"; name = ''; kind = 'String'; value = $quiet }
+        }
+        return (Set-RegWants $wants)`,
+      revert: `if ($null -ne $State) { Restore-RegWants $State }
+        ${GAMEBAR_LINKS}
+        foreach ($l in $links) { if (Test-RegEq "$l\\shell\\open\\command" '' $quiet) { foreach ($n in 'URL Protocol', 'NoOpenWith') { Remove-Reg $l $n }; Remove-Reg "$l\\shell\\open\\command" ''; Remove-EmptyKeys "$l\\shell\\open\\command" $l } }`
+    }
   },
   {
     id: 'visuals.homenav',

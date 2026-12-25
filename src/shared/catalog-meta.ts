@@ -59,11 +59,13 @@ export const NEW_IN_THIS_VERSION: string[] = [
   'debloat.logitech',
   'security.samples',
   'security.rdpwarn',
-  'security.autologon'
+  'security.autologon',
+  'visuals.gamebarlink'
 ]
 
 /** Changes that help nearly every gaming PC. What is recommended on one PC also depends on its hardware: see advice.ts. */
 export const RECOMMENDED = [
+  'visuals.gamebarlink',
   'memory.appsarchive',
   'memory.explorerpreload',
   'privacy.promos',

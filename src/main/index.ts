@@ -904,6 +904,8 @@ const api: TachyonApi = {
   restoreBloat: async (id) => {
     const r = await restoreBloat(id)
     const title = BLOAT_APPS.find((a) => a.id === id)?.title ?? id
+    // Its links have to reach it again.
+    if (r.ok && id === 'gamebar' && store.backups.get()['visuals.gamebarlink']) await runTweaks(['visuals.gamebarlink'], 'revert')
     if (r.ok && r.via !== 'local') await shell.openExternal(reinstallUrl(id))
     if (r.ok && r.via === 'local') store.debloat.update((d) => void delete d.removed[id])
     bloatInstalled = null

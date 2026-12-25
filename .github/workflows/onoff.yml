@@ -4,7 +4,7 @@ name: On and off
 
 on:
   push:
-    branches: [boost-eta]
+    branches: [onoff]
   workflow_dispatch:
     inputs:
       tweaks:
@@ -28,6 +28,7 @@ jobs:
           - 'tweaks:rest'
           - 'apps'
           - 'drive'
+          - 'gamebar'
           - 'task:sys.diskcheck,sys.winget,sys.bitlocker'
           - 'task:clean.oldwindows'
           - 'task:clean.resetbase'

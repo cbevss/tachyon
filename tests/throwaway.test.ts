@@ -9,6 +9,8 @@ import { BOOST_MAP } from '../src/main/boosts'
 import { runRepair } from '../src/main/scan/fixes'
 import { storageScript } from '../src/main/scan/probes'
 import { openPanel } from '../src/main/panels'
+import { TWEAKS } from '../src/main/tweaks/catalog'
+import { TweakEngine, type Backup } from '../src/main/tweaks/engine'
 import { PANELS } from '../src/shared/panels'
 import { BLOAT_APPS, installedBloat, removeBloat, restoreBloat } from '../src/main/debloat'
 
@@ -80,6 +82,48 @@ describe.runIf(allowed && part === 'apps')('removing apps', () => {
       if (back.via === 'local') expect((await installedBloat()).has(a.id)).toBe(true)
     }, 700_000)
   }
+})
+
+describe.runIf(allowed && part === 'gamebar')('links to a Game Bar that is gone', () => {
+  afterAll(() => ps.dispose())
+  const id = 'visuals.gamebarlink'
+  const links = ['ms-gamebar', 'ms-gamebarservices', 'ms-gamingoverlay']
+  /** Opens a link the way a game does and says which programs came up because of it. */
+  const open = (link: string): Promise<string> =>
+    ps.run<string>(String.raw`
+      Get-Process OpenWith, systray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 1
+      $before = @(Get-Process | ForEach-Object { $_.Id }); $e = ''
+      try { Start-Process '${link}:' } catch { $e = "error: $($_.Exception.Message)" }
+      Start-Sleep 6
+      return (@(Get-Process | Where-Object { $before -notcontains $_.Id } | ForEach-Object { $_.ProcessName } | Sort-Object -Unique) + $e) -join ' '`)
+  const entries = (): Promise<string> => ps.run<string>(`return (@(${links.map((l) => `'${l}'`).join(', ')} | ForEach-Object { $p = "HKCU:\\Software\\Classes\\$_"; if (Test-Path $p) { "$_ [$(@((Get-Item $p).Property) -join ',')] $(@(Get-ChildItem $p -Recurse | ForEach-Object { $_.Name }) -join ',')" } }) -join '; ')`)
+
+  it('stop asking for an app, and go back exactly', async () => {
+    const saved = new Map<string, Backup>()
+    const engine = new TweakEngine(TWEAKS, { get: (k) => saved.get(k), set: (k, b) => void saved.set(k, b), delete: (k) => void saved.delete(k) })
+    note(`before removing Game Bar: ${await engine.status(id)}`)
+    note(`removed: ${JSON.stringify(await removeBloat('gamebar', false))}`)
+    expect(await engine.status(id)).toBe('off')
+    for (const l of links) note(`without the change, ${l}: ${await open(l)}`)
+    // What Windows leaves behind after asking has to survive too.
+    await ps.run(`Write-Reg 'HKCU\\Software\\Classes\\ms-gamebar' 'URL Protocol' 'String' ''; return 1`)
+    const before = await entries()
+    expect(await engine.status(id)).toBe('off')
+    expect(await engine.apply(id)).toMatchObject({ ok: true, state: 'applied' })
+    for (const l of links) {
+      const r = await open(l)
+      note(`with the change, ${l}: ${r}`)
+      expect(r).not.toMatch(/OpenWith|error|WinStore/i)
+    }
+    note(`left running: ${await ps.run<number>('return @(Get-Process systray -ErrorAction SilentlyContinue).Count')}`)
+    expect(await engine.revert(id)).toMatchObject({ ok: true, state: 'off' })
+    expect(await entries()).toBe(before)
+    note(`entries before and after: ${before}`)
+    // Turned off without a backup, as after a new installation of Tachyon.
+    await engine.apply(id)
+    saved.clear()
+    expect(await engine.revert(id)).toMatchObject({ ok: true, state: 'off' })
+  }, 300_000)
 })
 
 describe.runIf(allowed && part === 'drive')('a damaged drive', () => {

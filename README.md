@@ -14,7 +14,7 @@ No subscription, no premium tier, no account, no ads. Every feature is in the do
 
 ## What it does
 
-### Optimize: 317 reversible changes in 15 categories
+### Optimize: 318 reversible changes in 15 categories
 
 Tachyon reads the current value of everything it touches and backs it up before changing it. Turning a change off restores the exact value you had, not a guessed default. It can also create a System Restore point first.
 
@@ -30,7 +30,7 @@ A selection:
 | Memory & storage | Kernel kept in RAM, memory compression off, no last-access timestamps, no 8.3 file names |
 | Services | SysMain off, search indexing off, print spooler off, rarely used services off |
 | Privacy & background | Minimal telemetry, advertising ID off, activity history off, local-only Start search, no tips or silent app installs, no background Store apps, Copilot off, Recall off, Widgets off, Edge not running in the background, error report uploads off, no feedback requests |
-| Visuals & desktop | Performance visual effects, transparency off, instant menus, no startup delay for apps, faster shutdown |
+| Visuals & desktop | Performance visual effects, transparency off, instant menus, no startup delay for apps, faster shutdown, no "Get an app to open this ms-gamebar link" pop-ups |
 | Updates | No driver replacement by Windows Update, no automatic restarts while signed in, no Store auto-updates, ask before installing, or Windows Update off completely (dangerous) |
 | Devices | Interrupt mode and power saving for the graphics card, USB, network and sound hardware |
 | Apps | What Steam, Discord, Spotify, OBS, Adobe, Chrome, Edge, Brave and Firefox start at sign-in, leave running and send home |
