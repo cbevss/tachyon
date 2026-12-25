@@ -1,6 +1,6 @@
 // Removes programs and runs the cleanups that cannot be undone. Only ever on a GitHub machine that is thrown away
 // afterwards: both switches below have to be set, and the second one is set by GitHub itself.
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -95,33 +95,59 @@ describe.runIf(allowed && part === 'drive')('a damaged drive', () => {
     }
     const scan = (): Promise<string> => ps.run<string>(`return (Invoke-DriveRepair 'X' 'Scan')`, 300_000)
     await ps.run(diskpart([`create vdisk file="${file}" maximum=200 type=fixed`, 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=Broken', 'assign letter=X']), 300_000)
-    try {
-      await ps.run(`1..40 | ForEach-Object { [IO.File]::WriteAllText("X:\\file$_.txt", ('x' * 5000)) }; [IO.File]::WriteAllText('X:\\tachyonbroken.txt', ('y' * 5000)); Write-VolumeCache -DriveLetter X; return 1`)
-      expect(await volume()).toMatchObject({ damaged: false, system: false })
+    const breakIt = async (): Promise<void> => {
+      await ps.run(`[IO.File]::WriteAllText('X:\\tachyonbroken.txt', ('y' * 5000)); Write-VolumeCache -DriveLetter X; return 1`)
       await ps.run(diskpart([`select vdisk file="${file}"`, 'detach vdisk']), 120_000)
       const bytes = readFileSync(file)
       const name = Buffer.from('tachyonbroken.txt', 'utf16le')
       let hit = 0
       for (let at = bytes.indexOf(name); at >= 0; at = bytes.indexOf(name, at + 1)) {
         const start = at - (at % 1024)
-        if (bytes.toString('latin1', start, start + 4) === 'FILE') hit = bytes.fill(0xff, start + 0x14, start + 0x80) && start
+        if (bytes.toString('latin1', start, start + 4) === 'FILE') {
+          bytes.fill(0xff, start + 0x14, start + 0x80)
+          hit++
+        }
       }
       expect(hit).toBeGreaterThan(0)
       writeFileSync(file, bytes)
       await ps.run(diskpart([`select vdisk file="${file}"`, 'attach vdisk']), 120_000)
-      const found = await scan()
-      const before = await volume()
-      note(`damaged drive: ${found}, ${JSON.stringify(before)}`)
-      expect(found).toBe('damaged')
-      expect(before.damaged).toBe(true)
+      expect(await scan()).toBe('damaged')
+      expect((await volume()).damaged).toBe(true)
+    }
+    const fix = (): Promise<string> => runRepair([{ do: 'scandisk', letter: 'X' }]).then((r) => JSON.stringify(r), (e) => (e as Error).message)
+    const healthy = async (): Promise<void> => {
+      expect(await scan()).toBe('ok')
+      expect((await volume()).damaged).toBe(false)
+      expect(await ps.run<number>(`return @(Get-ChildItem X:\\file*.txt | Where-Object Length -eq 5000).Count`)).toBe(40)
+    }
+    try {
+      await ps.run(`1..40 | ForEach-Object { [IO.File]::WriteAllText("X:\\file$_.txt", ('x' * 5000)) }; return 1`)
+      expect(await volume()).toMatchObject({ damaged: false, system: false })
+      await breakIt()
       const boost = await BOOST_MAP.get('sys.diskcheck')!.run()
       note(`the check says: ${boost.message}`)
       expect(boost.ok).toBe(false)
       expect(boost.message).toContain('X:')
-      note(`the repair did: ${JSON.stringify(await runRepair([{ do: 'scandisk', letter: 'X' }]))}`)
-      expect(await scan()).toBe('ok')
-      expect((await volume()).damaged).toBe(false)
-      expect(await ps.run<number>(`return @(Get-ChildItem X:\\file*.txt | Where-Object Length -eq 5000).Count`)).toBe(40)
+      for (let round = 1; round <= 3; round++) {
+        if (round > 1) await breakIt()
+        const r = await fix()
+        note(`repair ${round}: ${r}`)
+        expect(r).toContain('result')
+        await healthy()
+      }
+      // With a file on it open, it either works anyway or says what to do, and works once the file is closed.
+      await breakIt()
+      const held = openSync('X:\\file1.txt', 'r')
+      const busy = await fix()
+      note(`with a file open: ${busy}`)
+      expect(busy).toMatch(/result|Close everything that uses it/)
+      closeSync(held)
+      if (!busy.includes('result')) {
+        const r = await fix()
+        note(`after closing it: ${r}`)
+        expect(r).toContain('result')
+      }
+      await healthy()
       await expect(runRepair([{ do: 'scandisk', letter: process.env.SystemDrive![0] }])).rejects.toThrow('Restart your PC')
     } finally {
       await ps.run(diskpart([`select vdisk file="${file}"`, 'detach vdisk']), 120_000).catch(() => undefined)

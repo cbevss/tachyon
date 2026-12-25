@@ -75,8 +75,15 @@ export function stepScript(s: RepairStep): string {
       // The quick repair first, then the thorough one, and a last look whether it helped.
       return `$l = ${psq(s.letter)}; if ("$($l):" -eq $env:SystemDrive) { throw 'Windows repairs the drive it runs from during a restart. Restart your PC.' }
         $r = Invoke-DriveRepair $l 'Scan'; if ($r -eq 'busy') { throw 'Windows is already busy with this drive. Try again in a few minutes.' }; $did = @($r)
-        foreach ($how in 'SpotFix', 'OfflineScanAndFix') { if ($r -ne 'damaged' -and -not (Get-CimInstance Win32_Volume -Filter "DriveLetter='$($l):'").DirtyBitSet) { break }; $did += "$how $(Invoke-DriveRepair $l $how)"; $r = Invoke-DriveRepair $l 'Scan' }
-        if ($r -ne 'ok' -and $r -ne 'fixed') { throw 'Windows could not repair this drive. Copy the files you care about to another drive.' }; return @{ result = $did }`
+        # A repair needs the drive to itself for a moment, and a virus scanner alone can get in the way: so not one try, but three.
+        $failed = $false
+        foreach ($how in 'SpotFix', 'OfflineScanAndFix', 'OfflineScanAndFix') {
+          if ($r -ne 'damaged' -and -not (Get-CimInstance Win32_Volume -Filter "DriveLetter='$($l):'").DirtyBitSet) { break }
+          if ($failed) { Start-Sleep -Seconds 5 }
+          try { $did += "$how $(Invoke-DriveRepair $l $how)"; $failed = $false } catch { $did += "$how failed"; $failed = $true }
+          $r = Invoke-DriveRepair $l 'Scan'
+        }
+        if ($r -ne 'ok' -and $r -ne 'fixed') { throw $(if ($failed) { "Windows could not get drive $($l): to itself. Close everything that uses it, then try again." } else { 'Windows could not repair this drive. Copy the files you care about to another drive.' }) }; return @{ result = $did }`
     case 'path':
       return `$r = Read-Reg ${psq(s.key)} 'Path'; if (-not $r.exists) { throw 'Windows has no Path variable here' }
         $add = @(${psq(s.add)}); $drop = @(${psq(s.remove)} | Where-Object { -not (Test-Path -LiteralPath ([Environment]::ExpandEnvironmentVariables($_.Trim().Trim('"')))) })
